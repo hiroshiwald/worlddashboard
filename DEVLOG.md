@@ -179,3 +179,8 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What changed: removed WorldBox and `worldNote`; tracked names now carry a "Tracking" pill (replacing the ✓, already listed first) and rows with a tracked entity get a left emerald accent. New `hasTracked` drives the accent and the "Mentions a tracked entity" filter.
 - What it affected: FeedRow.tsx, feed-logic.ts and its test. "Not tracked yet" duplicated the entity column, so nothing replaces it.
 - Gotchas: DESIGN.md defines no colour tokens; reused emerald, already the tracked colour.
+
+## 2026-12-09 — Entities tab: Discover mockup and diagnosis
+- What changed: added `docs/entities-discover-mockup.html`, a static mockup of a Discover list built from the live candidate queue. No app code changed.
+- What it affected: nothing at runtime. Proposal only, waiting for operator approval.
+- Gotchas: `entity_candidates` does not store extractor layer, LLM prominence or wiki title (`rollupCandidate` drops them), so the tab cannot separate LLM names from headline fragments. Live: 49 of the top 50 tracked names by growth are famous; New York is 4 entities. Wikipedia and Wikidata are blocked from cloud sessions, so the mockup's fame step was done by hand. Vercel Hobby keeps runtime logs for 1 hour only.
