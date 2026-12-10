@@ -3,11 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act, waitFor, cleanup } from "@testing-library/react";
 import { SnapshotProvider, useSnapshot } from "@/components/SnapshotContext";
 import { useEntitiesTab } from "../useEntitiesTab";
-import { useCandidateQueue } from "../useCandidateQueue";
 
 const STATS = { totalTracked: 1 };
 const row = (id: number, name: string) => ({ id, canonicalName: name, status: "tracked", fame: "unknown", fameLocked: false });
-const cand = (name: string) => ({ nameNorm: name, displayName: name, typeHint: "other" });
 const DEFAULTS = { debouncedQ: "", status: "tracked", fame: "all", fameChecked: "all", fameLocked: false, sort: "growth", offset: 0, pageSize: 50 };
 const entitiesCopy = (name: string, params = DEFAULTS) => ({ params, stats: STATS, entities: [row(1, name)], total: 1 });
 
@@ -101,54 +99,5 @@ describe("useEntitiesTab snapshot", () => {
     h.hide();
     h.show();
     expect(h.out.current!.entities[0].fame).toBe("famous");
-  });
-});
-
-describe("useCandidateQueue snapshot", () => {
-  it("shows a saved copy at once, reports its count, fetches, then the fresh list replaces it", async () => {
-    const fetchMock = vi.fn(async () => ok({ candidates: [cand("fresh")] }));
-    vi.stubGlobal("fetch", fetchMock);
-    const onCount = vi.fn();
-    const h = setup("candidates", [cand("saved1"), cand("saved2")], () => useCandidateQueue(onCount));
-    h.show();
-    expect(h.out.current!.loading).toBe(false);
-    expect(h.out.current!.total).toBe(2);
-    expect(onCount).toHaveBeenCalledWith(2);
-    await waitFor(() => expect(h.out.current!.pageItems[0].nameNorm).toBe("fresh"));
-    expect(fetchMock).toHaveBeenCalled();
-    expect(onCount).toHaveBeenLastCalledWith(1);
-  });
-
-  it("keeps the copy and sets no error when the background load fails", async () => {
-    vi.stubGlobal("fetch", failingFetch());
-    const onCount = vi.fn();
-    const h = setup("candidates", [cand("saved")], () => useCandidateQueue(onCount));
-    h.show();
-    await waitFor(() => expect(console.warn).toHaveBeenCalled());
-    expect(h.out.current!.pageItems[0].nameNorm).toBe("saved");
-    expect(h.out.current!.error).toBeNull();
-    expect(onCount).not.toHaveBeenCalledWith(0);
-  });
-
-  it("saves the list after the reader's own dismiss, so a remount shows it", async () => {
-    const fetchMock = vi.fn(async (_url: string, init?: { method?: string }) => {
-      if (init?.method === "POST") return ok({});
-      return ok({ candidates: [cand("a")] });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const onCount = vi.fn(); // must be stable: load() depends on it
-    const h = setup("candidates", undefined, () => useCandidateQueue(onCount));
-    h.show();
-    await waitFor(() => expect(h.out.current!.total).toBe(1));
-    fetchMock.mockImplementation(async (_url: string, init?: { method?: string }) => {
-      if (init?.method === "POST") return ok({});
-      return ok({ candidates: [] });
-    });
-    await act(async () => { await h.out.current!.dismissOne("a"); });
-    expect(h.out.current!.total).toBe(0);
-    h.hide();
-    h.show();
-    expect(h.out.current!.total).toBe(0);
-    expect(h.out.current!.loading).toBe(false);
   });
 });

@@ -105,9 +105,11 @@ describe("runCandidateFameSweep", () => {
   });
 
   it("checks nothing after the deadline", async () => {
+    vi.mocked(resolveNamesBatch).mockClear();
     const { sql, calls } = mockSql([candidate("Kestrel Basin")], []);
     const stats = await runCandidateFameSweep(sql, NOW, 0);
     expect(stats.checked).toBe(0);
-    expect(updates(calls)).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(resolveNamesBatch).not.toHaveBeenCalled();
   });
 });

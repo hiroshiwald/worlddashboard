@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mentionStats, sinceStats, toMention, type Mention } from "../name-mentions";
+import { mentionStats, toMention, type Mention } from "../name-mentions";
 
 let seq = 0;
 function m(outlet: string, at: string, title = "Other news"): Mention {
@@ -72,18 +72,6 @@ describe("mentionStats", () => {
       expect(mentionStats(rows, { name: "Jonas Kestrel", person: true }, NOW).headline?.outlet).toBe("B");
       expect(mentionStats(rows, { name: "Jonas Kestrel", person: false }, NOW).headline?.outlet).toBe("A");
     });
-  });
-});
-
-describe("sinceStats", () => {
-  it("gives the spec example since Dec 5: 2 mentions and 1 new outlet", () => {
-    const rows = [
-      m("A", "2026-12-01T10:00:00Z"),
-      m("A", "2026-12-09T10:00:00Z"),
-      m("B", "2026-12-09T11:00:00Z"),
-      m("C", "2026-11-05T10:00:00Z"),
-    ];
-    expect(sinceStats(rows, new Date("2026-12-05T00:00:00Z"))).toEqual({ mentions: 2, newOutlets: 1 });
   });
 });
 

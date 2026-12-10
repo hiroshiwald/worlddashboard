@@ -69,21 +69,19 @@ interface TabContentProps {
   searchQuery: string;
   onEntityClick: (name: string) => void;
   onEntitySelect: (id: number) => void;
-  onCandidatesChanged: (count: number) => void;
   mapFocus: MapFocus;
   onOpenMap: (focus: MapFocus) => void;
 }
 
-export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, onEntityClick, onEntitySelect, onCandidatesChanged, mapFocus, onOpenMap }: TabContentProps) {
+export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, onEntityClick, onEntitySelect, mapFocus, onOpenMap }: TabContentProps) {
   if (activeTab === "feeds") return null;
   // Brief, Developments, and Entities are DB-backed, independent of the
   // live feed items array, so they aren't gated behind items.length like
-  // the tabs below. Entities absorbs the former Review tab's candidate
-  // queue.
+  // the tabs below.
   if (activeTab === "brief") return <BriefTab dark={dark} onEntityClick={onEntityClick} />;
   if (activeTab === "developments") return <DevelopmentsTab dark={dark} onEntityClick={onEntityClick} />;
   if (activeTab === "entities") {
-    return <EntitiesTab dark={dark} onEntitySelect={onEntitySelect} onCandidatesChanged={onCandidatesChanged} onOpenMap={onOpenMap} />;
+    return <EntitiesTab dark={dark} onEntitySelect={onEntitySelect} onOpenMap={onOpenMap} />;
   }
   if (activeTab === "newsfeed") return <NewsfeedTab dark={dark} searchQuery={searchQuery} onOpenMap={onOpenMap} />;
   if (activeTab === "entitymap") return <EntityMapTab dark={dark} focus={mapFocus} />;

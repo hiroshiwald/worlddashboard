@@ -74,41 +74,11 @@ export const ENTITY_SORTS = ["name", "growth", "mentions", "diversity"] as const
 export type EntitySort = (typeof ENTITY_SORTS)[number];
 export const DEFAULT_ENTITY_SORT: EntitySort = "growth";
 
-// Same 15-type ontology ReviewTab.tsx uses (entities_type_check).
-export const ENTITY_TYPES = [
-  "person", "company", "organization", "government_body", "armed_group",
-  "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "event", "other",
-];
-
 export interface EntityPatch {
   type?: string;
   status?: string;
   fame?: string;
   fameLocked?: boolean;
-}
-
-// EM-2b: candidate triage (absorbs ReviewTab.tsx) — mirrors /api/candidates'
-// GET row shape byte-for-byte.
-export interface CandidateRowData {
-  nameNorm: string;
-  displayName: string;
-  typeHint: string;
-  firstSeenAt: string;
-  lastSeenAt: string;
-  mentionCount: number;
-  sourceNames: string[];
-  sourceCount: number;
-  dayCount: number;
-  sampleTitles: string[];
-  contexts: string[];
-  coEntities: string[];
-}
-
-export interface BulkItemResult {
-  nameNorm: string;
-  ok: boolean;
-  error?: string;
 }
 
 // Consequence narration: a success confirmation with an optional one-level
@@ -137,4 +107,6 @@ export interface MergeGroupData {
   canonical: MergeEntityData;
   members: MergeMemberData[];
   reason: "alias" | "wiki" | "alias+wiki";
+  /** The Wikipedia title that 2 or more names share, else null. */
+  wikiTitle: string | null;
 }

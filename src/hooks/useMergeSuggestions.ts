@@ -12,7 +12,8 @@ function isGroup(value: unknown): value is MergeGroupData {
     typeof g.canonical?.name === "string" &&
     Array.isArray(g.members) &&
     typeof g.reason === "string" &&
-    REASONS.has(g.reason)
+    REASONS.has(g.reason) &&
+    (g.wikiTitle === null || typeof g.wikiTitle === "string")
   );
 }
 
@@ -34,17 +35,20 @@ export interface MergeSuggestionsState {
 
 const IDLE: MergeSuggestionsState = { groups: [], loading: false, error: null, dbUnconfigured: false };
 
-// Fetched only while `enabled` (the segment is open). Read-only: no merge endpoint exists.
-export function useMergeSuggestions(enabled: boolean): MergeSuggestionsState {
+const MERGES_URL = "/api/entities/merges?limit=200";
+
+// Fetched only while `enabled` (an admin on the Entities screen), and again
+// each time `version` changes (after a Combine or a No).
+export function useMergeSuggestions(enabled: boolean, version: number): MergeSuggestionsState {
   const [state, setState] = useState<MergeSuggestionsState>(IDLE);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     async function load() {
-      setState({ ...IDLE, loading: true });
+      setState((prev) => ({ ...prev, loading: true, error: null }));
       try {
-        const res = await fetch("/api/entities/merges", { cache: "no-store" });
+        const res = await fetch(MERGES_URL, { cache: "no-store" });
         if (res.status === 503) {
           if (!cancelled) setState({ ...IDLE, dbUnconfigured: true });
           return;
@@ -60,7 +64,7 @@ export function useMergeSuggestions(enabled: boolean): MergeSuggestionsState {
     // Detached on purpose: load() catches everything and reports through state.
     load();
     return () => { cancelled = true; };
-  }, [enabled]);
+  }, [enabled, version]);
 
   return state;
 }

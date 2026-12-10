@@ -72,10 +72,12 @@ function busiestDay(recent: Mention[]): number | null {
     outletsByDay.set(day, outlets);
   }
   let best: number | null = null;
+  let bestSize = -1;
   for (const [day, outlets] of outletsByDay) {
-    if (best === null) best = day;
-    const bestSize = outletsByDay.get(best)!.size;
-    if (outlets.size > bestSize || (outlets.size === bestSize && day > best)) best = day;
+    if (outlets.size < bestSize) continue;
+    if (best !== null && outlets.size === bestSize && day <= best) continue;
+    best = day;
+    bestSize = outlets.size;
   }
   return best;
 }
@@ -124,22 +126,6 @@ export function mentionStats(mentions: Mention[], subject: MentionSubject, now: 
   };
 }
 
-/** Pure. Mentions after `since`, and the outlets whose first mention is
- * after `since`. Uses every mention given, also older than 30 days. */
-export function sinceStats(mentions: Mention[], since: Date): { mentions: number; newOutlets: number } {
-  const firstAt = new Map<string, number>();
-  for (const mention of mentions) {
-    const at = mention.at.getTime();
-    const known = firstAt.get(mention.outlet);
-    if (known === undefined || at < known) firstAt.set(mention.outlet, at);
-  }
-  const cut = since.getTime();
-  return {
-    mentions: mentions.filter((m) => m.at.getTime() > cut).length,
-    newOutlets: [...firstAt.values()].filter((at) => at > cut).length,
-  };
-}
-
 function toDate(value: unknown): Date {
   const date = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(date.getTime())) throw new Error(`name-mentions: not a date: ${String(value)}`);
@@ -171,9 +157,8 @@ function groupMentions<K>(rows: SqlRow[], key: (row: SqlRow) => K): Map<K, Menti
   return grouped;
 }
 
-/** Read-only. The mentions of the listed candidates and entities in two
- * queries. `since` bounds the article date (30 days for counts, earlier
- * when a snooze started earlier). */
+/** Read-only. The mentions of the listed candidates and entities since
+ * `since` (30 days back), in two queries. */
 export async function loadMentions(sql: Sql, norms: string[], ids: number[], since: Date): Promise<LoadedMentions> {
   const sinceIso = since.toISOString();
   const candidateRows = await sql`
@@ -188,4 +173,30 @@ export async function loadMentions(sql: Sql, norms: string[], ids: number[], sin
     byNorm: groupMentions(candidateRows, (row) => String(row.name_norm)),
     byId: groupMentions(entityRows, (row) => Number(row.entity_id)),
   };
+}
+
+export interface SinceSnooze {
+  mentions: number;
+  newOutlets: number;
+}
+
+/** Read-only. Spec 3.7 item 4 for snoozed and returned entities, over every
+ * link they have: the mentions after snooze_at, and the outlets whose first
+ * mention is after it (the rule wakeSnoozed uses). An entity with no link
+ * is not in the map. */
+export async function loadSinceSnooze(sql: Sql, ids: number[]): Promise<Map<number, SinceSnooze>> {
+  if (ids.length === 0) return new Map();
+  const rows = await sql`
+    SELECT s.entity_id, sum(s.after)::int AS mentions, count(*) FILTER (WHERE s.first_at > s.snooze_at)::int AS new_outlets
+    FROM (
+      SELECT ae.entity_id, e.snooze_at, min(COALESCE(a.published_at, a.first_seen_at)) AS first_at,
+             count(*) FILTER (WHERE COALESCE(a.published_at, a.first_seen_at) > e.snooze_at) AS after
+      FROM article_entities ae
+      JOIN articles a ON a.id = ae.article_id
+      JOIN entities e ON e.id = ae.entity_id
+      WHERE ae.entity_id = ANY(${ids}::bigint[])
+      GROUP BY ae.entity_id, e.snooze_at, a.source_name
+    ) s
+    GROUP BY s.entity_id`;
+  return new Map(rows.map((row) => [Number(row.entity_id), { mentions: Number(row.mentions), newOutlets: Number(row.new_outlets) }]));
 }

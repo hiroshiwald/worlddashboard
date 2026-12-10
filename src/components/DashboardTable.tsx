@@ -26,7 +26,6 @@ export default function DashboardTable() {
     setSearchQuery, setCategoryFilter, setEntityFilter, setActiveTab,
     categories, filteredItems, sortedItems, t,
     toggleTheme, handleSort, getSortArrow, handleEntityClick, clearFilters,
-    candidateCount, handleCandidatesChanged,
     panelEntityId, setPanelEntityId, mapFocus, openOnMap,
   } = useDashboardTable();
   const itemsDependentTab = isItemsDependentTab(activeTab);
@@ -46,10 +45,10 @@ export default function DashboardTable() {
         fetchedAt={fetchedAt} loading={loading} refresh={refresh}
         t={t}
         mode={mode} lastIngestAt={lastIngestAt} refreshState={refreshState}
-        candidateCount={candidateCount} session={session}
+        session={session}
       />
 
-      <div className={`flex-1 overflow-auto min-h-0 ${dark ? "dark-scrollbar" : ""}`}>
+      <div className={`flex-1 overflow-auto min-h-0 scroll-pt-28 ${dark ? "dark-scrollbar" : ""}`}>
         {entityFilter && activeTab === "feeds" && (
           <EntityFilterBanner entityFilter={entityFilter} dark={dark} filteredItemCount={filteredItems.length} onClear={() => setEntityFilter(null)} />
         )}
@@ -74,7 +73,7 @@ export default function DashboardTable() {
 
         <TabContent
           activeTab={activeTab} items={items} filteredItems={filteredItems} dark={dark} searchQuery={searchQuery}
-          onEntityClick={handleEntityClick} onEntitySelect={setPanelEntityId} onCandidatesChanged={handleCandidatesChanged}
+          onEntityClick={handleEntityClick} onEntitySelect={setPanelEntityId}
           mapFocus={mapFocus} onOpenMap={openOnMap}
         />
 

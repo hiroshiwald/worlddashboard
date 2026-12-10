@@ -114,13 +114,57 @@ describe.skipIf(!TEST_DATABASE_URL)("name lists integration (real Postgres)", ()
 
     const byTitle = await searchNames(sql!, "alexandria ocasio", NOW);
     expect(byTitle).toEqual([{
-      id: main, nameNorm: null, name: "AOC", alsoCalled: [{ id: member, name: "Ocasio Cortez" }], place: "mylist",
+      id: main, nameNorm: null, name: "AOC", attention: "watch", alsoCalled: [{ id: member, name: "Ocasio Cortez" }], place: "mylist",
       snoozeAt: null, wikiTitle: "Alexandria Ocasio-Cortez", wikiPageviewsMonthly: null,
     }]);
     expect((await searchNames(sql!, "Ocasio Cortez", NOW)).map((m) => m.name)).toEqual(["AOC"]);
     const noise = await searchNames(sql!, "NOISE", NOW);
     expect(noise.map((m) => [m.name, m.place])).toEqual([
-      ["Noise Inc", "ignored"], ["Noise Famous", "well_known"], ["Noise Candidate", "well_known"],
+      ["Noise Inc", "ignored"], ["Noise Candidate", "well_known"], ["Noise Famous", "well_known"],
     ]);
+  });
+
+  it("counts sinceSnooze over every link: an outlet seen before the 30-day window is not new", async () => {
+    const snoozed = await entity("Kestrel Basin", { attention: "snooze", snoozeAt: "2026-12-08T00:00:00Z" });
+    await linkEntity(snoozed, [
+      await article("A", "2026-11-01T00:00:00Z", "Kestrel Basin old"),
+      await article("A", "2026-12-09T00:00:00Z", "Kestrel Basin again"),
+      await article("B", "2026-12-09T01:00:00Z", "Kestrel Basin new"),
+    ]);
+    expect((await loadNames(sql!, NOW)).snoozed[0]).toMatchObject({ id: snoozed, sinceSnooze: { mentions: 2, newOutlets: 1 } });
+  });
+
+  it("gives a Watch name with an old snooze_at no sinceSnooze", async () => {
+    const watched = await entity("Old Snooze", { attention: "watch", snoozeAt: "2026-01-05T00:00:00Z" });
+    expect((await loadNames(sql!, NOW)).mylist[0]).toMatchObject({ id: watched, sinceSnooze: null });
+  });
+
+  it("gives a To review name no same-as suggestion from a snoozed name", async () => {
+    const shared = [
+      await article("A", "2026-12-09T00:00:00Z", "Kestrel Basin a"),
+      await article("B", "2026-12-09T00:00:00Z", "Kestrel Basin b"),
+      await article("C", "2026-12-09T00:00:00Z", "Kestrel Basin c"),
+    ];
+    const review = await entity("Kestrel");
+    await linkEntity(review, shared);
+    const snoozed = await entity("Kestrel Basin", { attention: "snooze", snoozeAt: "2026-12-08T00:00:00Z" });
+    await linkEntity(snoozed, shared);
+    const lists = await loadNames(sql!, NOW);
+    expect(lists.review.find((r) => r.id === review)).toMatchObject({ sameAs: null });
+  });
+
+  it("search shows a famous candidate with the name of an entity once", async () => {
+    await entity("Iran", { attention: "watch" });
+    await candidate("iran", "Iran", ["A"], { fame: "famous" });
+    expect((await searchNames(sql!, "iran", NOW)).map((m) => [m.name, m.place])).toEqual([["Iran", "mylist"]]);
+  });
+
+  it("search keeps To review and My list matches when more than 50 Ignored names match", async () => {
+    for (let i = 0; i < 55; i += 1) await entity(`Union Bank ${i}`, { attention: "ignore" });
+    await entity("Union Bank Watched", { attention: "watch" });
+    await candidate("union bank review", "Union Bank Review", ["A", "B", "C"]);
+    const found = await searchNames(sql!, "union bank", NOW);
+    expect(found).toHaveLength(50);
+    expect(found.slice(0, 2).map((m) => [m.name, m.place])).toEqual([["Union Bank Review", "review"], ["Union Bank Watched", "mylist"]]);
   });
 });

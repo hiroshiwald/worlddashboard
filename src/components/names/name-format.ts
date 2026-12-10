@@ -1,6 +1,6 @@
 import { foldText } from "@/lib/candidate-match";
 import { normalizeName } from "@/lib/soft-merge";
-import type { Level, NameRow, Place, SearchMatch } from "./types";
+import type { Level, NameRow } from "./types";
 
 // Pure text and order rules of the Entities screen (docs/entities-mockup.html).
 
@@ -90,22 +90,20 @@ export function compareRows(a: NameRow, b: NameRow, key: SortKey, desc: boolean)
   return a.name.localeCompare(b.name);
 }
 
-const PLACE_ORDER: Record<Place, number> = { review: 0, mylist: 1, snoozed: 2, ignored: 3, well_known: 4 };
-
-/** Search: To review, My list, Snoozed, Ignored, well known; A to Z in each. */
-export function compareMatches(a: SearchMatch, b: SearchMatch): number {
-  const d = PLACE_ORDER[a.place] - PLACE_ORDER[b.place];
-  if (d !== 0) return d;
-  return byName(a.name, b.name);
+/** What the main-name order reads of a name. */
+export interface MainCandidate {
+  name: string;
+  wikiTitle: string | null;
+  mentions30: number;
 }
 
-function ownTitle(row: NameRow): number {
+function ownTitle(row: MainCandidate): number {
   return Number(row.wikiTitle !== null && normalizeName(row.name) === normalizeName(row.wikiTitle));
 }
 
 /** Main-name order (spec 1.6) with 30-day mentions: the name equal to its
  * own Wikipedia title, then more mentions, then the longer name, then A to Z. */
-export function defaultMain(rows: NameRow[]): NameRow {
+export function defaultMain<T extends MainCandidate>(rows: T[]): T {
   return [...rows].sort((a, b) => {
     const own = ownTitle(b) - ownTitle(a);
     if (own !== 0) return own;

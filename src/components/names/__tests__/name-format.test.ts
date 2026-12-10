@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { byName, compareMatches, compareRows, defaultMain, foldName, joinAnd, levelText, monD, plural, wikiUrl } from "../name-format";
-import type { NameRow, SearchMatch } from "../types";
+import { byName, compareRows, defaultMain, foldName, joinAnd, levelText, monD, plural, wikiUrl } from "../name-format";
+import type { NameRow } from "../types";
 
 function row(name: string, extra: Partial<NameRow> = {}): NameRow {
   return {
@@ -48,16 +48,6 @@ describe("compareRows", () => {
     const b = row("A", { mentions30: 3, mentions7: 2 });
     const c = row("C", { mentions30: 3, mentions7: 1 });
     expect([a, b, c].sort((x, y) => compareRows(x, y, "m30", true)).map((r) => r.name)).toEqual(["A", "B", "C"]);
-  });
-});
-
-describe("compareMatches", () => {
-  it("orders by place, then A to Z", () => {
-    const m = (name: string, place: SearchMatch["place"]): SearchMatch => ({
-      id: 1, nameNorm: null, name, alsoCalled: [], place, snoozeAt: null, wikiTitle: null, wikiPageviewsMonthly: null,
-    });
-    const sorted = [m("Z", "well_known"), m("B", "ignored"), m("A", "ignored"), m("Y", "review")].sort(compareMatches);
-    expect(sorted.map((x) => x.name)).toEqual(["Y", "A", "B", "Z"]);
   });
 });
 

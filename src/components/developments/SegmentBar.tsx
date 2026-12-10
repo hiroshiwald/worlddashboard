@@ -1,10 +1,6 @@
 "use client";
 
-// The smallest reusable equivalent of entities/SegmentedControl.tsx's visual
-// pattern. That component is entity-coupled (a hardcoded "tracked"/"queue"
-// EntitiesView union and a queueCount prop baked into its second label), so
-// rather than fork a near-copy for two differently-named segments, this is
-// the same pill styling made generic and data-driven.
+// Generic, data-driven segment pills.
 interface SegmentOption<T extends string> {
   value: T;
   label: string;

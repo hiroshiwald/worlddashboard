@@ -1,6 +1,6 @@
 import type { Sql, SqlRow } from "./db";
 import { fold, isLevel, isReviewable, sameAs, type Level, type SameAsMatch, type SameAsRow } from "./names";
-import { loadMentions, mentionStats, sinceStats, type LoadedMentions, type Mention, type MentionStats } from "./name-mentions";
+import { loadMentions, loadSinceSnooze, mentionStats, type LoadedMentions, type Mention, type MentionStats, type SinceSnooze } from "./name-mentions";
 
 // The four lists of the Entities tab and the name search
 // (docs/entities-spec.md 1.5, 3.5, 4.1, 4.2).
@@ -26,7 +26,7 @@ export interface NameRow extends Omit<MentionStats, "articleIds"> {
   wikiTitle: string | null;
   alsoCalled: AlsoCalled[];
   snoozeAt: string | null;
-  sinceSnooze: { mentions: number; newOutlets: number } | null;
+  sinceSnooze: SinceSnooze | null;
   sameAs: SameAsMatch | null;
 }
 
@@ -47,6 +47,7 @@ export interface SearchMatch {
   id: number | null;
   nameNorm: string | null;
   name: string;
+  attention: Level | null;
   alsoCalled: AlsoCalled[];
   place: Place;
   snoozeAt: string | null;
@@ -81,6 +82,8 @@ export interface NameInputs {
   /** fold() of every entity's canonical name. */
   entityNames: Set<string>;
   mentions: LoadedMentions;
+  /** Spec 3.7 item 4 by entity id, for snoozed and returned entities. */
+  sinceSnooze: Map<number, SinceSnooze>;
 }
 
 // ---- pure assembly ----
@@ -119,7 +122,6 @@ function placeOf(n: NameInput, outlets30: number, entityNames: Set<string>, now:
 interface Placed {
   input: NameInput;
   place: ListKey;
-  mentions: Mention[];
   stats: MentionStats;
 }
 
@@ -129,20 +131,24 @@ function placeAll(inputs: NameInputs, now: Date): Placed[] {
     const mentions = mentionsOf(input, inputs.mentions);
     const stats = mentionStats(mentions, { name: input.name, person: input.person }, now);
     const place = placeOf(input, stats.outlets30, inputs.entityNames, now);
-    if (place !== null) placed.push({ input, place, mentions, stats });
+    if (place !== null) placed.push({ input, place, stats });
   }
   return placed;
 }
 
-// Spec 4.1: since the snooze for a snoozed name or a returned one.
-function sinceSnoozeOf(n: NameInput, mentions: Mention[]): NameRow["sinceSnooze"] {
-  if (n.snoozeAt === null) return null;
-  const returned = n.attention === null && n.returnedAt !== null;
-  if (n.attention !== "snooze" && !returned) return null;
-  return sinceStats(mentions, n.snoozeAt);
+// Spec 4.1: sinceSnooze is for a snoozed entity or a returned one.
+function needsSinceSnooze(n: NameInput): boolean {
+  if (n.kind !== "entity" || n.snoozeAt === null) return false;
+  if (n.attention === "snooze") return true;
+  return n.attention === null && n.returnedAt !== null;
 }
 
-function toNameRow(p: Placed, alsoCalled: AlsoCalled[]): NameRow {
+function sinceSnoozeOf(n: NameInput, since: Map<number, SinceSnooze>): SinceSnooze | null {
+  if (!needsSinceSnooze(n)) return null;
+  return since.get(n.id as number) ?? { mentions: 0, newOutlets: 0 };
+}
+
+function toNameRow(p: Placed, alsoCalled: AlsoCalled[], since: Map<number, SinceSnooze>): NameRow {
   const { mentions7, mentions30, outlets30, lastMentionAt, headline, firstByOutlet } = p.stats;
   const n = p.input;
   let snoozeAt: string | null = null;
@@ -150,7 +156,7 @@ function toNameRow(p: Placed, alsoCalled: AlsoCalled[]): NameRow {
   return {
     id: n.id, nameNorm: n.nameNorm, name: n.name, attention: n.attention, wikiTitle: n.wikiTitle,
     mentions7, mentions30, outlets30, lastMentionAt, headline, firstByOutlet,
-    alsoCalled, snoozeAt, sinceSnooze: sinceSnoozeOf(n, p.mentions), sameAs: null,
+    alsoCalled, snoozeAt, sinceSnooze: sinceSnoozeOf(n, since), sameAs: null,
   };
 }
 
@@ -171,7 +177,7 @@ export function assembleNames(inputs: NameInputs, now: Date): NameLists {
       lists.ignored.push({ id: placed.input.id as number, name: placed.input.name, alsoCalled });
       continue;
     }
-    const row = toNameRow(placed, alsoCalled);
+    const row = toNameRow(placed, alsoCalled, inputs.sinceSnooze);
     lists[placed.place].push(row);
     if (placed.place !== "snoozed") suggestable.push({ row, placed });
   }
@@ -186,7 +192,7 @@ function toMatch(n: NameInput, place: Place, alsoCalled: AlsoCalled[]): SearchMa
   let snoozeAt: string | null = null;
   if (n.snoozeAt !== null) snoozeAt = n.snoozeAt.toISOString();
   return {
-    id: n.id, nameNorm: n.nameNorm, name: n.name, alsoCalled, place, snoozeAt,
+    id: n.id, nameNorm: n.nameNorm, name: n.name, attention: n.attention, alsoCalled, place, snoozeAt,
     wikiTitle: n.wikiTitle, wikiPageviewsMonthly: n.wikiPageviewsMonthly,
   };
 }
@@ -197,14 +203,24 @@ function isMatch(match: SearchMatch, needle: string): boolean {
   return texts.some((text) => fold(text).includes(needle));
 }
 
-/** Pure. Up to 50 names from the lists, then the famous names, where fold(q)
- * is part of fold() of the name, a merged name or the wiki_title. */
+const PLACE_ORDER: Record<Place, number> = { review: 0, mylist: 1, snoozed: 2, ignored: 3, well_known: 4 };
+
+// To review, My list, Snoozed, Ignored, well known; A to Z in each.
+function compareMatches(a: SearchMatch, b: SearchMatch): number {
+  const d = PLACE_ORDER[a.place] - PLACE_ORDER[b.place];
+  if (d !== 0) return d;
+  return fold(a.name).localeCompare(fold(b.name));
+}
+
+/** Pure. The first 50 matches in place order: names from the lists, then
+ * the famous names, where fold(q) is part of fold() of the name, a merged
+ * name or the wiki_title. */
 export function matchNames(inputs: NameInputs, q: string, now: Date): SearchMatch[] {
   const needle = fold(q);
   const byMain = alsoCalledByMain(inputs.merged);
   const all = placeAll(inputs, now).map((p) => toMatch(p.input, p.place, alsoCalledOf(p.input, byMain)));
   for (const n of inputs.famous) all.push(toMatch(n, "well_known", alsoCalledOf(n, byMain)));
-  return all.filter((match) => isMatch(match, needle)).slice(0, MAX_MATCHES);
+  return all.filter((match) => isMatch(match, needle)).sort(compareMatches).slice(0, MAX_MATCHES);
 }
 
 // ---- loading ----
@@ -290,18 +306,8 @@ async function loadFamous(sql: Sql, entityNames: Set<string>): Promise<NameInput
   return [...entityRows.map(toEntityInput), ...candidates];
 }
 
-// The earliest date any listed name needs mentions from: 30 days back, or
-// an earlier snooze start for sinceSnooze.
-function mentionsSince(entities: NameInput[], now: Date): Date {
-  let since = now.getTime() - LIST_DAYS * DAY_MS;
-  for (const e of entities) {
-    if (e.snoozeAt !== null && e.snoozeAt.getTime() < since) since = e.snoozeAt.getTime();
-  }
-  return new Date(since);
-}
-
 /** Read-only. Every row the lists (and, with withFamous, the search) need,
- * in at most seven queries. */
+ * in at most eight queries. */
 export async function loadNameInputs(sql: Sql, now: Date, withFamous: boolean): Promise<NameInputs> {
   const since30 = new Date(now.getTime() - LIST_DAYS * DAY_MS).toISOString();
   const entities = await loadListEntities(sql, since30);
@@ -318,11 +324,12 @@ export async function loadNameInputs(sql: Sql, now: Date, withFamous: boolean): 
     sql,
     candidates.map((c) => c.nameNorm as string),
     counted.map((e) => e.id as number),
-    mentionsSince(counted, now),
+    new Date(since30),
   );
+  const sinceSnooze = await loadSinceSnooze(sql, entities.filter(needsSinceSnooze).map((e) => e.id as number));
   let famous: NameInput[] = [];
   if (withFamous) famous = await loadFamous(sql, entityNames);
-  return { names: [...entities, ...candidates], famous, merged, entityNames, mentions };
+  return { names: [...entities, ...candidates], famous, merged, entityNames, mentions, sinceSnooze };
 }
 
 export async function loadNames(sql: Sql, now: Date): Promise<NameLists> {

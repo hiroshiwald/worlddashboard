@@ -449,6 +449,7 @@ export async function checkCandidateFame(
 /** Checks up to 40 unknown candidates, the same way runFameSweep checks
  * entities, so To review holds only names Wikipedia does not know well. */
 export async function runCandidateFameSweep(sql: Sql, now: Date, deadline: number): Promise<FameSweepStats> {
+  if (Date.now() >= deadline) return { checked: 0, succeeded: 0, failed: 0, failureReasons: {} };
   const batch = await selectCandidateBatch(sql, now);
   const start = await resolveBatch(batch.map((candidate) => candidate.lookupName));
   if (!start.ok) return start.stats;

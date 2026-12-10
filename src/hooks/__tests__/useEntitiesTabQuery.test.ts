@@ -23,12 +23,17 @@ const group = {
   canonical: { id: "1", name: "Russia", type: "country", mentions14d: 9 },
   members: [{ id: "2", name: "Russland", type: "country", mentions14d: 2, status: "tracked" }],
   reason: "alias",
+  wikiTitle: null,
 };
 
 describe("parseMergeGroups", () => {
   it("accepts a valid body, including no groups", () => {
     expect(parseMergeGroups({ groups: [group] })).toHaveLength(1);
     expect(parseMergeGroups({ groups: [] })).toEqual([]);
+  });
+
+  it("throws on a wikiTitle that is not a string or null", () => {
+    expect(() => parseMergeGroups({ groups: [{ ...group, wikiTitle: 5 }] })).toThrow();
   });
 
   it("throws on a wrong shape", () => {
