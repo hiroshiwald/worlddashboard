@@ -7,6 +7,7 @@
 3. fold(text): `foldText` (src/lib/candidate-match.ts line 15), with punctuation changed to spaces.
 4. Mention: a link in `candidate_articles` or `article_entities` to an article of the last 30 days (`published_at`, else `first_seen_at`).
 5. Lists: My list holds `priority` and `watch`. Snoozed holds `snooze`. Ignored holds `ignore`. To review holds what section 3.5 admits.
+6. Main-name order: first a name equal to its own `wiki_title` after `normalizeName` (src/lib/soft-merge.ts line 18), then more mentions, then the longer name, then A to Z.
 
 ## 2. Schema
 
@@ -41,7 +42,6 @@ Test: sightings from 12 outlets give 12 links.
 
 1. Move all aliases of "Fed", "EU" and "Iran-" to `not_aliases`, and clear their `wiki_title`.
 2. Move "Gaza" and "West Bank" from "Palestine", and "Brussels" from "Belgium", to `not_aliases`.
-3. Rule 2 of section 3.5 hides the candidates "Ghana" and "Chuck Schumer".
 
 ## 3. Server rules
 
@@ -49,7 +49,7 @@ Test: sightings from 12 outlets give 12 links.
 
 Replace `acceptCandidate` and `dismissCandidate` (candidate-actions.ts lines 84 and 110) with `decideCandidate(sql, candidate, attention)`:
 1. Insert the entity with `display_name`, `type_hint`, the seen times and the level.
-2. When the name exists, set the level on that entity. This fixes the Ignore bug at line 74, which set `followed`.
+2. When the name exists, set the level on that entity.
 3. Copy the `candidate_articles` links to `article_entities`. Delete the candidate.
 4. Run `inlineFameCheck` (line 102) on a new entity, except on Ignore.
 5. Return the entity id.
@@ -64,27 +64,28 @@ Test: Ignore on a new name and on an entity name gives `ignore` and `followed` f
 3. Add the `added` links to the main. Delete the member links.
 4. Set `merged_into` last, so that a retry works.
 
-The main keeps its name, type and level. Members keep their levels, hourly counts, edges and relations.
+The main keeps its name and type. Its level is `priority` when any name has it, else `watch` when any has it, else its own. Members keep their levels, hourly counts, edges and relations. `loadMergeMembers` (src/lib/server/entity-facts.ts line 173) adds merged entities to the members of their main.
 
-Test: a main with 4 links and members with 3 links each (3 and 2 shared) ends with 5.
+Test: a main with 4 links and members with 3 links each (3 and 2 shared) ends with 5. A main with no level and a `watch` member ends `watch`, and its growth counts the member's hourly counts.
 
 ### 3.3 Separate and No
 
-`separateEntities(sql, id, fromId)` in `names.ts`:
+`separateEntities(sql, id, fromId, undo)` in `names.ts`:
 1. When `id` is merged into `fromId`, restore the `merged_links` links of `id`. Remove from `fromId` each `added` link that no other member recorded. Delete its `merged_links` rows. Clear `merged_into`.
 2. Add each canonical name to the `not_aliases` of the other entity, and remove it from the other's `aliases`.
 
-Step 2 alone is No.
+Step 2 alone is No. With `undo`, run step 1 alone when `id` is merged into `fromId`. Otherwise remove each name from the other's `not_aliases`.
 
-Test: Separate of United Fidelity restores its 3 links and the main's 4. No changes only `aliases` and `not_aliases`.
+Test: Separate of United Fidelity restores its 3 links and the main's 4. No changes only `aliases` and `not_aliases`. Undo of a combine or a No restores `not_aliases`.
 
 ### 3.4 Locks
 
 1. In `buildRegistryIndex` (entity-ingest.ts line 185), index merged entities first, mapped to the main. Select `merged_into` in `loadEntityRegistry` (line 207).
 2. `mergeAliases` (fame-sweep.ts line 96) and `appendWikiAliases` (entity-ingest.ts line 817) skip names in `not_aliases`.
-3. Add no type lock column: only the PATCH (src/app/api/entities/[id]/route.ts line 238) writes `entities.type` after the insert.
+3. `canJoin` (soft-merge.ts line 102) returns false when one entity's `not_aliases` holds the other's name. Add `notAliases` to `MergeEntity` (line 1) and to its loaders in feed.ts, graph.ts, entity-facts.ts and merge-suggestions.ts.
+4. Add no type lock column: only the PATCH (src/app/api/entities/[id]/route.ts line 238) writes `entities.type` after the insert.
 
-Test: a merged name maps to the main over a lower-id alias. `mergeAliases` skips `not_aliases`. Ingest keeps an existing type.
+Test: a merged name maps to the main over a lower-id alias. `mergeAliases` skips `not_aliases`. Ingest keeps an existing type. Two entities that share a `wiki_title` form no group after a No.
 
 ### 3.5 To review
 
@@ -125,13 +126,23 @@ Create `wakeSnoozed(sql, now)` in `names.ts`. Run it in a new stage after "proce
 
 Test: 7 days or 3 new outlets wake the name. An outlet seen before the snooze is not new.
 
+### 3.9 Duplicates
+
+1. Keep computing the groups on each request (src/lib/server/merge-suggestions.ts line 92).
+2. Make `compareCanonical` (soft-merge.ts line 194) use main-name order. The first name of a group is its main.
+3. Before the slice at merge-suggestions.ts line 73, order the groups by summed `mentions14d`, largest first.
+4. Add `wikiTitle` to `MergeSuggestionGroup` (line 17): the `wiki_title` that 2 or more members share, else null.
+5. Keep the display grouping at feed.ts line 393, graph.ts line 112 and entity-facts.ts line 68 until the owner decides.
+
+Test: AOC (21 mentions) and Alexandria Ocasio-Cortez (18), with that `wiki_title`, give Alexandria Ocasio-Cortez.
+
 ## 4. API
 
-1. GET /api/names returns `{review, mylist, snoozed, ignored}`. A row has `id` or `nameNorm`, `name`, `attention`, the `mentionStats` fields except `articleIds`, `alsoCalled` (merged `{id, name}`), `snoozeAt`, `returned` (`sinceStats` or null) and `sameAs` (`{id, nameNorm, name, shared, total}` or null). An Ignored row has `id` and `name`.
-2. GET /api/names?q=text returns up to 50 `matches` from the lists and the `famous` names, where fold(text) is part of fold() of the name, a merged name or `wiki_title`. A match has `id`, `nameNorm`, `name`, `place` (a list or `well_known`), `snoozeAt`, `wikiTitle` and `wikiPageviewsMonthly`.
+1. GET /api/names returns `{review, mylist, snoozed, ignored}`. A row has `id` or `nameNorm`, `name`, `attention`, `wikiTitle`, the `mentionStats` fields except `articleIds`, `alsoCalled` (merged `{id, name}`), `snoozeAt`, `sinceSnooze` (`sinceStats` from `snooze_at` for a snoozed or returned name, else null) and `sameAs` (`{id, nameNorm, name, shared, total}` or null). An Ignored row has `id`, `name` and `alsoCalled`.
+2. GET /api/names?q=text returns up to 50 `matches` from the lists and the `famous` names, where fold(text) is part of fold() of the name, a merged name or `wiki_title`. A match has `id`, `nameNorm`, `name`, `alsoCalled`, `place` (a list or `well_known`), `snoozeAt`, `wikiTitle` and `wikiPageviewsMonthly`.
 3. POST /api/candidates `{nameNorm, attention}` runs `decideCandidate` and returns `{id}`. Remove its other actions (src/app/api/candidates/route.ts lines 18 and 93). Make useNewsfeed.ts lines 299 and 308 and universe.ts lines 39 and 40 send `watch` and `ignore`.
 4. PATCH /api/entities/<id> accepts `attention`, and maps `status` `tracked` to `watch` and `dismissed` to `ignore`. Use `levelColumns` at route.ts line 240.
-5. POST /api/entities/combine `{mainId, memberIds}` and POST /api/entities/separate `{id, fromId}` run sections 3.2 and 3.3. Add both to `GUARDED_POST` (src/middleware.ts line 6).
+5. POST /api/entities/combine `{mainId, memberIds}` and POST /api/entities/separate `{id, fromId, undo}` run sections 3.2 and 3.3. Add both to `GUARDED_POST` (src/middleware.ts line 6).
 
 Test: each 400, 404 and 409 case, and 401 without the admin cookie. Search finds a name by its `wiki_title`.
 
@@ -140,18 +151,22 @@ Test: each 400, 404 and 409 case, and 401 without the admin cookie. Search finds
 Build the layout, text, keys and behavior of docs/entities-mockup.html in React, without its data, mock line or local state. This spec wins where they differ. Build nothing else, such as bulk or undo endpoints.
 
 1. Make this screen the Entities tab default. Remove the Review queue view, the tab count (HeaderBar.tsx line 296, useDashboardTable.ts line 57), `useCandidateQueue.ts`, `CandidateTable.tsx`, `CandidateRow.tsx`, GET /api/candidates and /api/candidates/bulk.
-2. Below the table, link "Tracked" and "Suggested merges" to the existing views.
-3. Show the checkboxes and actions only to an admin (`useIsAdmin`, AdminContext.tsx line 11).
-4. Send one request for each name of a bulk action, in sequence.
+2. Below the table, link "Tracked" to the existing view. Delete `MergesView.tsx` and the "merges" view (SegmentedControl.tsx line 3).
+3. Show the checkboxes, the actions and the Duplicates segment only to an admin (`useIsAdmin`, AdminContext.tsx line 11).
+4. Send the requests of a bulk action in sequence.
 5. Before a Combine or No on a candidate, set its level to null to get an entity id.
-6. Undo sends the opposite request. A No has no Undo.
+6. Undo sends the opposite request: separate with `undo` for a Combine or a No.
 7. A failed request restores the screen and shows `ErrorToast`.
 8. Show "Loading names..." and "Could not load names." with Retry.
+9. For an admin, load GET /api/entities/merges?limit=200 when the screen opens. Parse its `wikiTitle` (src/hooks/useMergeSuggestions.ts line 8).
+10. In Duplicates, Combine sends combine with the main and the other checked names, and a No with the main for each unchecked name. Not the same sends a No for each pair of names.
+11. For selected rows, the Combine dialog preselects the main by main-name order, using `mentions30`.
+12. An Ignored row or a search match opens a panel with no mention sentence or outlet list.
 
 ## 6. One-off alias review
 
-1. After migration 013, list the 366 aliases that equal another entity's canonical name after `normalizeName` (extract-v2.ts line 48). Add "Fed" with "Federal Reserve" and "EU" with "European Union".
-2. The owner marks each row Combine (such as entities 165 and 611, The New York Times), Remove or Keep.
+1. After migration 013, list the aliases that equal the canonical name of an entity of another type after `normalizeName` (extract-v2.ts line 48). Add "Fed" with "Federal Reserve" and "EU" with "European Union".
+2. The owner marks each row Combine, Remove or Keep.
 3. Apply each Combine with the API. Put each Remove in `migrations/014_alias_review.sql`.
 
 ## 7. Tests before release
@@ -162,10 +177,9 @@ Build the layout, text, keys and behavior of docs/entities-mockup.html in React,
 ## 8. Later
 
 1. Bulk endpoints for levels and combines.
-2. Alias sources, so that Wikidata aliases can be separated.
+2. Alias sources, to separate Wikidata aliases.
 3. Candidate fame checks that follow redirects, such as NYT.
-4. Removal of the Tracked and Suggested merges views.
+4. Removal of the Tracked view.
 5. Removal of `status` and `followed`.
 6. A type control on the Entity map and Network tabs.
-7. A list of the 108 entity groups that share a `wiki_title`.
-8. A backfill of `candidate_articles`.
+7. A backfill of `candidate_articles`.
