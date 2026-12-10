@@ -327,14 +327,14 @@ async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> 
 async function loadArticleEntities(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
   if (articleIds.length === 0) return [];
   return sql`SELECT ae.article_id, e.id AS entity_id, e.canonical_name, e.type, e.status, e.followed,
-      e.aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at
+      e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at
     FROM article_entities ae JOIN entities e ON e.id = ae.entity_id
     WHERE ae.article_id = ANY(${articleIds}::bigint[])
     ORDER BY ae.article_id, e.id`;
 }
 
 async function loadTrackedEntities(sql: Sql): Promise<SqlRow[]> {
-  return sql`SELECT tn.id AS entity_id, tn.canonical_name, tn.type, tn.status, tn.followed, tn.aliases, tn.fame, tn.wiki_title,
+  return sql`SELECT tn.id AS entity_id, tn.canonical_name, tn.type, tn.status, tn.followed, tn.aliases, tn.not_aliases, tn.fame, tn.wiki_title,
       tn.first_seen_at AS entity_first_seen_at
     FROM entities tn WHERE tn.status = 'tracked'`;
 }
@@ -383,6 +383,7 @@ function toMergeEntity(row: SqlRow): MergeEntity {
     type: String(row.type),
     aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: 0,
   };
 }

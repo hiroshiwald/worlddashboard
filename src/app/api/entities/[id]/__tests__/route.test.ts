@@ -368,8 +368,9 @@ describe("PATCH /api/entities/[id]", () => {
     expect(res.status).toBe(200);
     const call = calls[0];
     expect(call.values).toContain("company");
-    // status/fame absent from the patch -> COALESCE(null, column): null present in values, not the literal.
-    expect(call.values.filter((v) => v === null).length).toBeGreaterThanOrEqual(3);
+    // fame/fameLocked absent from the patch -> COALESCE(null, column): null present in values, not the literal.
+    expect(call.values.filter((v) => v === null).length).toBeGreaterThanOrEqual(2);
+    expect(calls.some((c) => c.query.includes("attention ="))).toBe(false);
   });
 
   it("accepts the event type", async () => {
@@ -394,12 +395,31 @@ describe("PATCH /api/entities/[id]", () => {
     expect(body.status).toBe("tracked");
   });
 
-  it("Track sets followed and Ignore clears it, keyed off the status value", async () => {
-    const { sql, calls } = makeMockSql(() => [entityRow()]);
-    currentSql = sql;
-    await PATCH(patchRequest({ status: "tracked" }), { params: { id: "1" } });
-    expect(calls[0].query).toContain("followed = CASE  ? ::text WHEN 'tracked' THEN true WHEN 'dismissed' THEN false ELSE followed END");
-    expect(calls[0].values).toContain("tracked");
+  it("maps status tracked to watch and dismissed to ignore, writing status and followed from the level", async () => {
+    for (const [status, expected] of [["tracked", ["watch", "tracked", true]], ["dismissed", ["ignore", "dismissed", false]]] as const) {
+      const { sql, calls } = makeMockSql(() => [entityRow()]);
+      currentSql = sql;
+      await PATCH(patchRequest({ status }), { params: { id: "1" } });
+      const level = calls.find((c) => c.query.includes("attention ="));
+      expect(level!.values.slice(0, 3)).toEqual(expected);
+    }
+  });
+
+  it("accepts each level and null, and 400s on any other attention", async () => {
+    for (const attention of ["priority", "watch", "snooze", "ignore", null]) {
+      const { sql, calls } = makeMockSql(() => [entityRow()]);
+      currentSql = sql;
+      const res = await PATCH(patchRequest({ attention }), { params: { id: "1" } });
+      expect(res.status).toBe(200);
+      expect(calls.find((c) => c.query.includes("attention ="))!.values[0]).toBe(attention);
+    }
+    expect((await PATCH(patchRequest({ attention: "tracked" }), { params: { id: "1" } })).status).toBe(400);
+  });
+
+  it("404s on a level for an unknown id", async () => {
+    currentSql = makeMockSql(() => []).sql;
+    const res = await PATCH(patchRequest({ attention: "watch" }), { params: { id: "999" } });
+    expect(res.status).toBe(404);
   });
 
   it("setting fame also sets fame_locked=true", async () => {

@@ -121,7 +121,7 @@ describe("merged growth", () => {
   });
 
   it("groups names that share an alias and type", () => {
-    const base = { type: "country", wikiTitle: null, mentions: 0 };
+    const base = { type: "country", wikiTitle: null, notAliases: [], mentions: 0 };
     const map = groupMembersById([
       { ...base, id: "1", name: "US", aliases: ["United States"] },
       { ...base, id: "2", name: "United States", aliases: [] },

@@ -52,6 +52,7 @@ function toCandidate(row: SqlRow, mentions: Map<string, number>): Candidate {
     status: String(row.status),
     aliases: Array.isArray(row.aliases) ? row.aliases.map(String) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: mentions.get(id) ?? 0,
   };
 }
@@ -92,7 +93,7 @@ export function assembleMergeSuggestions(
 export async function loadMergeSuggestions(sql: Sql, limit: number, now: Date): Promise<MergeSuggestionGroup[]> {
   const since = new Date(now.getTime() - WINDOW_MS).toISOString();
   const entityRows = await sql`
-    SELECT id, canonical_name, type, status, aliases, wiki_title
+    SELECT id, canonical_name, type, status, aliases, not_aliases, wiki_title
     FROM entities WHERE status <> 'dismissed'`;
   const mentionRows = await sql`
     SELECT ae.entity_id, COUNT(DISTINCT ae.article_id) AS mentions

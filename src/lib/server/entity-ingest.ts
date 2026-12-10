@@ -183,29 +183,43 @@ function buildWikiIndex(rows: SqlRow[], byName: Map<string, EntityRecord>): Map<
   return index;
 }
 
-function buildRegistryIndex(rows: SqlRow[]): Map<string, EntityRecord> {
+function toEntityRecord(row: SqlRow): EntityRecord {
+  return { id: Number(row.id), canonicalName: String(row.canonical_name), type: String(row.type) as TypeHint };
+}
+
+function isMerged(row: SqlRow): boolean {
+  return row.merged_into !== null && row.merged_into !== undefined;
+}
+
+// Indexes the row's own names, mapped to `record`.
+function indexNames(index: Map<string, EntityRecord>, row: SqlRow, record: EntityRecord): void {
+  // An all-lowercase alias is a generic word form from Wikidata ("cola" on
+  // Coca-Cola), not a name. Keyed in lowercase, it made every "COLA"
+  // (cost-of-living adjustment) resolve to Coca-Cola.
+  const aliases = toStringArray(row.aliases).filter(isNameLikeAlias);
+  for (const name of [String(row.canonical_name), ...aliases]) {
+    const key = normalizeName(name);
+    if (key && !index.has(key)) index.set(key, record);
+  }
+}
+
+// The owner's Combine outranks every alias: a merged entity's names are
+// indexed first, mapped to its main entity.
+export function buildRegistryIndex(rows: SqlRow[]): Map<string, EntityRecord> {
   const index = new Map<string, EntityRecord>();
+  const byId = new Map(rows.map((row) => [Number(row.id), toEntityRecord(row)]));
+  for (const row of rows.filter(isMerged)) {
+    const main = byId.get(Number(row.merged_into));
+    if (main) indexNames(index, row, main);
+  }
   for (const row of rows) {
-    const record: EntityRecord = {
-      id: Number(row.id),
-      canonicalName: String(row.canonical_name),
-      type: String(row.type) as TypeHint,
-    };
-    // An all-lowercase alias is a generic word form from Wikidata ("cola" on
-    // Coca-Cola), not a name. Keyed in lowercase, it made every "COLA"
-    // (cost-of-living adjustment) resolve to Coca-Cola.
-    const aliases = toStringArray(row.aliases).filter(isNameLikeAlias);
-    const names = [record.canonicalName, ...aliases];
-    for (const name of names) {
-      const key = normalizeName(name);
-      if (key && !index.has(key)) index.set(key, record);
-    }
+    if (!isMerged(row)) indexNames(index, row, byId.get(Number(row.id))!);
   }
   return index;
 }
 
 async function loadEntityRegistry(sql: Sql): Promise<EntityRegistry> {
-  const rows = await sql`SELECT id, canonical_name, type, aliases, wiki_title FROM entities ORDER BY id ASC`;
+  const rows = await sql`SELECT id, canonical_name, type, aliases, wiki_title, merged_into FROM entities ORDER BY id ASC`;
   const byName = buildRegistryIndex(rows);
   return { byName, byWiki: buildWikiIndex(rows, byName) };
 }
@@ -831,6 +845,7 @@ async function appendWikiAliases(sql: Sql, adds: WikiAlias[]): Promise<void> {
     UPDATE entities SET aliases = array_append(entities.aliases, v.alias)
     FROM UNNEST(${ids}::bigint[], ${aliases}::text[]) AS v(id, alias)
     WHERE entities.id = v.id AND NOT (v.alias = ANY(entities.aliases)) AND v.alias <> entities.canonical_name
+      AND NOT EXISTS (SELECT 1 FROM unnest(entities.not_aliases) AS n WHERE lower(n) = lower(v.alias))
   `;
 }
 

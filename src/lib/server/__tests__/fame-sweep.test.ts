@@ -752,7 +752,7 @@ describe("runFameSweep: batched resolution path", () => {
 
 describe("mergeAliases", () => {
   it("dedupes wikidata + dictionary aliases against existing via normalizeName", () => {
-    const result = mergeAliases(["US"], ["U.S.", "america"], "United States");
+    const result = mergeAliases(["US"], ["U.S.", "america"], "United States", []);
     // "U.S." normalizes the same as existing "US"? No — normalizeName only
     // folds case/diacritics/corporate suffixes, so "US" and "U.S." are
     // distinct norms; both plus the dictionary's own aliases should appear,
@@ -764,34 +764,42 @@ describe("mergeAliases", () => {
 
   it("never drops an existing alias, even one that would exceed the cap", () => {
     const existing = Array.from({ length: 30 }, (_, i) => `Existing${i}`);
-    const result = mergeAliases(existing, ["New Alias"], "Some Company");
+    const result = mergeAliases(existing, ["New Alias"], "Some Company", []);
     for (const alias of existing) expect(result).toContain(alias);
   });
 
   it("caps newly-added aliases so the total never exceeds 24", () => {
     const wikidataAliases = Array.from({ length: 30 }, (_, i) => `Alias${i}`);
-    const result = mergeAliases([], wikidataAliases, "Some Company");
+    const result = mergeAliases([], wikidataAliases, "Some Company", []);
     expect(result).toHaveLength(24);
   });
 
   it("does not add an alias identical to the canonical name itself", () => {
-    const result = mergeAliases([], ["Ukraine", "Kyiv"], "Ukraine");
+    const result = mergeAliases([], ["Ukraine", "Kyiv"], "Ukraine", []);
     expect(result).not.toContain("Ukraine");
     expect(result).toContain("Kyiv");
   });
 
   it("merges seeded-dictionary aliases when canonical_name matches a DictEntry name", () => {
-    const result = mergeAliases([], [], "Ukraine");
+    const result = mergeAliases([], [], "Ukraine", []);
     expect(result).toEqual(expect.arrayContaining(["Ukrainian", "Kyiv", "Kiev"]));
   });
 
   it("adds no dictionary aliases when canonical_name matches nothing", () => {
-    const result = mergeAliases(["Existing"], [], "Some Obscure Company");
+    const result = mergeAliases(["Existing"], [], "Some Obscure Company", []);
     expect(result).toEqual(["Existing"]);
   });
 
+  it("skips names in not_aliases, from Wikidata and from the dictionary", () => {
+    const result = mergeAliases([], ["Gaza", "State of Palestine"], "Palestine", ["gaza", "West Bank"]);
+    expect(result).toContain("State of Palestine");
+    expect(result).not.toContain("Gaza");
+    expect(result).not.toContain("West Bank"); // also a dictionary alias of Palestine
+    expect(mergeAliases([], [], "Ukraine", ["Kyiv"])).not.toContain("Kyiv");
+  });
+
   it("skips a duplicate candidate already present (case/diacritic-insensitive)", () => {
-    const result = mergeAliases(["kremlin"], [], "Russia");
+    const result = mergeAliases(["kremlin"], [], "Russia", []);
     // COUNTRY_DICT's Russia entry has alias "Kremlin" — already present via
     // normalizeName's lowercase fold, so it must not be added a second time.
     expect(result.filter((a) => a.toLowerCase() === "kremlin")).toHaveLength(1);

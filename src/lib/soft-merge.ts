@@ -4,6 +4,8 @@ export interface MergeEntity {
   type: string;
   aliases: string[];
   wikiTitle: string | null;
+  /** Names the owner said are not this entity (a stored No). */
+  notAliases: string[];
   mentions: number;
 }
 
@@ -64,6 +66,10 @@ function assertValidEntity(e: MergeEntity): void {
   );
   requireValid(e.wikiTitle === null || typeof e.wikiTitle === "string", "wikiTitle");
   requireValid(
+    Array.isArray(e.notAliases) && e.notAliases.every((name) => typeof name === "string"),
+    "notAliases",
+  );
+  requireValid(
     typeof e.mentions === "number" && Number.isFinite(e.mentions) && e.mentions >= 0,
     "mentions",
   );
@@ -99,8 +105,17 @@ export function sharesWikiTitle(a: MergeEntity, b: MergeEntity): boolean {
   return title.length > 0 && title === normalizeName(b.wikiTitle);
 }
 
+// A stored No: one entity's not_aliases holds the other's name.
+function refuses(a: MergeEntity, b: MergeEntity): boolean {
+  const name = foldCountry(b.name);
+  return a.notAliases.some((notAlias) => foldCountry(notAlias) === name);
+}
+
 function canJoin(a: MergeEntity, b: MergeEntity): boolean {
   if (a.type !== b.type) {
+    return false;
+  }
+  if (refuses(a, b) || refuses(b, a)) {
     return false;
   }
   const linked = sharesFoldedName(a, b) || sharesNameOrAlias(a, b) || sharesWikiTitle(a, b);

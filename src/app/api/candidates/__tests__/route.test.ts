@@ -128,258 +128,113 @@ describe("POST /api/candidates", () => {
     vi.unstubAllGlobals();
   });
 
-  it("400s on an unknown action", async () => {
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "delete" }));
-    expect(res.status).toBe(400);
-  });
-
-  it("400s on an empty nameNorm", async () => {
-    const res = await POST(postRequest({ nameNorm: "", action: "dismiss" }));
-    expect(res.status).toBe(400);
-  });
-
-  it("400s accept without a type", async () => {
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept" }));
-    expect(res.status).toBe(400);
-  });
-
-  it("400s accept with an invalid type", async () => {
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "planet" }));
-    expect(res.status).toBe(400);
-  });
-
-  it("accepts a new-ontology type (e.g. government_body) rejected by the old 5-type whitelist", async () => {
-    const { sql } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) {
-        return [{
-          name_norm: "kestrel basin", display_name: "Kestrel Basin", type_hint: "government_body",
-          first_seen_at: "2026-07-01T00:00:00Z", last_seen_at: "2026-07-10T00:00:00Z",
-        }];
-      }
-      if (call.query.includes("INSERT INTO entities")) return [{ id: "1" }];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "government_body" }));
-    expect(res.status).toBe(200);
-  });
-
-  it("400s merge without mergeInto", async () => {
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "merge" }));
-    expect(res.status).toBe(400);
-  });
-
-  it("404s when the candidate doesn't exist", async () => {
-    const { sql } = makeMockSql(() => []);
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "missing", action: "dismiss" }));
-    expect(res.status).toBe(404);
-  });
-
   const candidateRow = {
     name_norm: "kestrel basin", display_name: "Kestrel Basin", type_hint: "region",
     first_seen_at: "2026-07-01T00:00:00Z", last_seen_at: "2026-07-10T00:00:00Z",
   };
 
-  it("accept inserts a tracked entity using last_seen_at (not first_seen_at) and deletes the candidate", async () => {
-    const { sql, calls } = makeMockSql((call) => {
+  function handler(entityRows: { insert: SqlRow[]; existing: SqlRow[] }) {
+    return (call: RecordedCall): SqlRow[] => {
       if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [{ id: "1" }];
+      if (call.query.includes("INSERT INTO entities")) return entityRows.insert;
+      if (call.query.includes("SELECT id FROM entities WHERE canonical_name")) return entityRows.existing;
+      if (call.query.includes("SELECT merged_into FROM entities")) return [{ merged_into: null }];
       return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
+    };
+  }
 
-    expect(res.status).toBe(200);
-    const insertCall = calls.find((c) => c.query.includes("INSERT INTO entities"));
-    expect(insertCall!.query).toContain("'tracked'");
-    expect(insertCall!.query).toContain("ON CONFLICT (canonical_name) DO NOTHING");
-    expect(insertCall!.values).toEqual(["Kestrel Basin", "region", "2026-07-01T00:00:00Z", "2026-07-10T00:00:00Z"]);
-    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
+  it("400s on an unknown level, a missing level or an old action body", async () => {
+    for (const body of [
+      { nameNorm: "kestrel basin", attention: "tracked" },
+      { nameNorm: "kestrel basin" },
+      { nameNorm: "kestrel basin", action: "accept", type: "region" },
+    ]) {
+      expect((await POST(postRequest(body))).status).toBe(400);
+    }
   });
 
-  it("accept race: a candidate resurrected by a concurrent ingest resolves as success and is deleted, not stranded on 409", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [];
-      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [{ id: "42" }];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-
-    expect(res.status).toBe(200);
-    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
+  it("400s on an empty nameNorm and on invalid JSON", async () => {
+    expect((await POST(postRequest({ nameNorm: "", attention: "watch" }))).status).toBe(400);
+    const bad = new NextRequest("http://localhost/api/candidates", { method: "POST", body: "not json" });
+    expect((await POST(bad)).status).toBe(400);
   });
 
-  it("accept 409s only when the conflicting entity genuinely doesn't exist", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [];
-      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-
-    expect(res.status).toBe(409);
-    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(false);
-  });
-
-  it("dismiss inserts a dismissed entity using the candidate's type_hint and last_seen_at", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [{ id: "1" }];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "dismiss" }));
-
-    expect(res.status).toBe(200);
-    const insertCall = calls.find((c) => c.query.includes("INSERT INTO entities"));
-    expect(insertCall!.query).toContain("'dismissed'");
-    expect(insertCall!.values).toEqual(["Kestrel Basin", "region", "2026-07-01T00:00:00Z", "2026-07-10T00:00:00Z"]);
-  });
-
-  it("dismiss race: a candidate resurrected by a concurrent ingest resolves as success, not stranded on 409", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [];
-      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [{ id: "42" }];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "dismiss" }));
-
-    expect(res.status).toBe(200);
-    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
-    const update = calls.find((c) => c.query.includes("UPDATE entities SET status"));
-    expect(update!.values).toEqual(["dismissed", false, "42"]);
-  });
-
-  it("accept on an existing entity sets it tracked and followed", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [];
-      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [{ id: "42" }];
-      return [];
-    });
-    currentSql = sql;
-    await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-    const update = calls.find((c) => c.query.includes("UPDATE entities SET status"));
-    expect(update!.values).toEqual(["tracked", true, "42"]);
-  });
-
-  it("dismiss 409s only when the conflicting entity genuinely doesn't exist", async () => {
-    const { sql } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-      if (call.query.includes("INSERT INTO entities")) return [];
-      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "dismiss" }));
-    expect(res.status).toBe(409);
-  });
-
-  it("merge appends norm and display to the target entity's aliases and deletes the candidate", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) {
-        return [{ name_norm: "kestrel basin", display_name: "Kestrel Basin", type_hint: "region", first_seen_at: "2026-07-01T00:00:00Z" }];
-      }
-      if (call.query.includes("UPDATE entities")) {
-        return [{ id: "7" }];
-      }
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "merge", mergeInto: "Kestrel Region" }));
-
-    expect(res.status).toBe(200);
-    const updateCall = calls.find((c) => c.query.includes("UPDATE entities"));
-    expect(updateCall!.values).toEqual(["kestrel basin", "Kestrel Basin", "Kestrel Region"]);
-    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
-  });
-
-  it("merge 404s when mergeInto names no existing entity", async () => {
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("SELECT name_norm, display_name, type_hint")) {
-        return [{ name_norm: "kestrel basin", display_name: "Kestrel Basin", type_hint: "region", first_seen_at: "2026-07-01T00:00:00Z" }];
-      }
-      if (call.query.includes("UPDATE entities")) return [];
-      return [];
-    });
-    currentSql = sql;
-    const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "merge", mergeInto: "Nonexistent" }));
-
+  it("404s when the candidate doesn't exist", async () => {
+    currentSql = makeMockSql(() => []).sql;
+    const res = await POST(postRequest({ nameNorm: "missing", attention: "ignore" }));
     expect(res.status).toBe(404);
+  });
+
+  it("inserts the entity with the candidate's type_hint and seen times, and returns its id", async () => {
+    const { sql, calls } = makeMockSql(handler({ insert: [{ id: "55" }], existing: [] }));
+    currentSql = sql;
+    const res = await POST(postRequest({ nameNorm: "kestrel basin", attention: "watch" }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 55 });
+    const insert = calls.find((c) => c.query.includes("INSERT INTO entities"));
+    expect(insert!.values).toEqual(["Kestrel Basin", "region", "2026-07-01T00:00:00Z", "2026-07-10T00:00:00Z"]);
+    const level = calls.find((c) => c.query.includes("attention ="));
+    expect(level!.values.slice(0, 3)).toEqual(["watch", "tracked", true]);
+    expect(calls.some((c) => c.query.includes("INSERT INTO article_entities"))).toBe(true);
+    expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
+  });
+
+  it("accepts a null level, which gives an entity id with no level", async () => {
+    const { sql, calls } = makeMockSql(handler({ insert: [{ id: "55" }], existing: [] }));
+    currentSql = sql;
+    const res = await POST(postRequest({ nameNorm: "kestrel basin", attention: null }));
+    expect(await res.json()).toEqual({ id: 55 });
+    expect(calls.find((c) => c.query.includes("attention ="))!.values.slice(0, 3)).toEqual([null, "tracked", false]);
+  });
+
+  it("sets the level on the entity that already has the name", async () => {
+    const { sql, calls } = makeMockSql(handler({ insert: [], existing: [{ id: "42" }] }));
+    currentSql = sql;
+    const res = await POST(postRequest({ nameNorm: "kestrel basin", attention: "ignore" }));
+    expect(await res.json()).toEqual({ id: 42 });
+    const level = calls.find((c) => c.query.includes("attention ="));
+    expect(level!.values.slice(0, 3)).toEqual(["ignore", "dismissed", false]);
+    expect(level!.values).toContain(42);
+  });
+
+  it("409s only when the insert conflicts and no entity has the name", async () => {
+    const { sql, calls } = makeMockSql(handler({ insert: [], existing: [] }));
+    currentSql = sql;
+    const res = await POST(postRequest({ nameNorm: "kestrel basin", attention: "watch" }));
+    expect(res.status).toBe(409);
     expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(false);
   });
 
-  describe("inline fame check after accept", () => {
-    it("runs the same lookup+write as the sweep, keeping the response contract unchanged", async () => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ search: [] }) }),
-      );
-      const { sql, calls } = makeMockSql((call) => {
-        if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-        if (call.query.includes("INSERT INTO entities")) return [{ id: "55" }];
-        return [];
-      });
+  describe("inline fame check", () => {
+    it("runs on a new entity and writes the verdict", async () => {
+      const { sql, calls } = makeMockSql(handler({ insert: [{ id: "55" }], existing: [] }));
       currentSql = sql;
-
-      const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true }); // response contract unchanged
+      await POST(postRequest({ nameNorm: "kestrel basin", attention: "watch" }));
       const fameUpdate = calls.find((c) => c.query.includes("UPDATE entities") && c.query.includes("fame ="));
-      expect(fameUpdate).toBeDefined();
-      expect(fameUpdate!.values).toContain("not_famous"); // no Wikidata match -> not_famous, not left unknown
+      expect(fameUpdate!.values).toContain("not_famous");
       expect(fameUpdate!.values).toContain(55);
     });
 
-    it("a failed inline lookup still 200s the accept, writing only fame_checked_at (fame stays unknown)", async () => {
-      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { sql, calls } = makeMockSql((call) => {
-        if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-        if (call.query.includes("INSERT INTO entities")) return [{ id: "56" }];
-        return [];
-      });
-      currentSql = sql;
-
-      const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true });
-      const fameUpdate = calls.find((c) => c.query.includes("UPDATE entities"));
-      expect(fameUpdate!.query).not.toContain("fame =");
-      expect(fameUpdate!.query).toContain("fame_checked_at = now()");
-      consoleError.mockRestore();
+    it("does not run on Ignore or on an existing entity", async () => {
+      for (const [rows, attention] of [
+        [{ insert: [{ id: "55" }], existing: [] }, "ignore"],
+        [{ insert: [], existing: [{ id: "42" }] }, "watch"],
+      ] as const) {
+        const { sql, calls } = makeMockSql(handler({ insert: [...rows.insert], existing: [...rows.existing] }));
+        currentSql = sql;
+        await POST(postRequest({ nameNorm: "kestrel basin", attention }));
+        expect(calls.some((c) => c.query.includes("fame_checked_at"))).toBe(false);
+      }
     });
 
-    it("on a conflict-resolved accept, preserves the pre-existing entity's real aliases instead of wiping them", async () => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ search: [] }) }),
-      );
-      const { sql, calls } = makeMockSql((call) => {
-        if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
-        if (call.query.includes("INSERT INTO entities")) return []; // ON CONFLICT DO NOTHING: already exists
-        if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) {
-          return [{ id: "42", aliases: ["Existing Alias"] }];
-        }
-        return [];
-      });
-      currentSql = sql;
-
-      const res = await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
-
-      expect(res.status).toBe(200);
-      const fameUpdate = calls.find((c) => c.query.includes("UPDATE entities") && c.query.includes("fame ="));
-      const aliases = fameUpdate!.values.find((v) => Array.isArray(v)) as string[];
-      expect(aliases).toContain("Existing Alias");
+    it("a failed lookup still returns the id", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      currentSql = makeMockSql(handler({ insert: [{ id: "56" }], existing: [] })).sql;
+      const res = await POST(postRequest({ nameNorm: "kestrel basin", attention: "priority" }));
+      expect(await res.json()).toEqual({ id: 56 });
+      consoleError.mockRestore();
     });
   });
 });

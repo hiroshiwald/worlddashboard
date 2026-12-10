@@ -296,7 +296,7 @@ function useActions(pages: Pages, reloadGrowth: () => Promise<void>) {
   const trackCandidate = useCallback(
     (candidate: FeedCandidate) =>
       run(`c${candidate.nameNorm}`, async () => {
-        await sendJson("POST", "/api/candidates", { nameNorm: candidate.nameNorm, action: "accept", type: candidate.typeHint });
+        await sendJson("POST", "/api/candidates", { nameNorm: candidate.nameNorm, attention: "watch" });
         setItems((prev) => applyCandidateStatus(prev, candidate, "tracked"));
       }),
     [run, setItems],
@@ -305,7 +305,7 @@ function useActions(pages: Pages, reloadGrowth: () => Promise<void>) {
   const dismissCandidate = useCallback(
     (candidate: FeedCandidate) =>
       run(`c${candidate.nameNorm}`, async () => {
-        await sendJson("POST", "/api/candidates", { nameNorm: candidate.nameNorm, action: "dismiss" });
+        await sendJson("POST", "/api/candidates", { nameNorm: candidate.nameNorm, attention: "ignore" });
         setItems((prev) => applyCandidateStatus(prev, candidate, "dismissed"));
       }),
     [run, setItems],

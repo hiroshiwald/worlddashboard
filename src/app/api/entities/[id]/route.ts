@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/server/db";
 import type { Sql, SqlRow } from "@/lib/server/db";
 import { toEntityAdminJson, loadMentionsInWindow, loadSourcesInWindow, attachEntityRoles } from "@/lib/server/entity-admin";
+import { isLevel, setLevel, type Level } from "@/lib/server/names";
 
 export const dynamic = "force-dynamic";
 
@@ -185,12 +186,14 @@ const VALID_TYPES = new Set([
   "political_party", "country", "region", "city", "product", "technology",
   "financial_asset", "disease", "infrastructure", "event", "other",
 ]);
-const VALID_STATUSES = new Set(["tracked", "dismissed"]);
+// The old status values still arrive from the Newsfeed and the map.
+const STATUS_LEVEL: Record<string, Level> = { tracked: "watch", dismissed: "ignore" };
 const VALID_FAME = new Set(["unknown", "not_famous", "famous"]);
 
 interface EntityPatch {
   type?: string;
-  status?: string;
+  /** null clears the level; undefined leaves it. */
+  attention?: Level | null;
   fame?: string;
   fameLocked?: boolean;
 }
@@ -205,8 +208,12 @@ function parseEntityPatch(body: unknown): EntityPatch | null {
     patch.type = b.type;
   }
   if ("status" in b) {
-    if (typeof b.status !== "string" || !VALID_STATUSES.has(b.status)) return null;
-    patch.status = b.status;
+    if (typeof b.status !== "string" || !(b.status in STATUS_LEVEL)) return null;
+    patch.attention = STATUS_LEVEL[b.status];
+  }
+  if ("attention" in b) {
+    if (b.attention !== null && !isLevel(b.attention)) return null;
+    patch.attention = b.attention;
   }
   if ("fame" in b) {
     if (typeof b.fame !== "string" || !VALID_FAME.has(b.fame)) return null;
@@ -231,13 +238,16 @@ function resolveFameLocked(patch: EntityPatch): boolean | null {
 
 /** Partial update via COALESCE: each column is set to its new value or, for
  * a field absent from the patch, left unchanged — a single query rather
- * than building a dynamic SET clause. */
+ * than building a dynamic SET clause. The level goes through setLevel,
+ * which writes status and followed from it. */
 async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promise<SqlRow | null> {
+  if (patch.attention !== undefined) {
+    const found = await setLevel(sql, id, patch.attention, new Date());
+    if (!found) return null;
+  }
   const rows = await sql`
     UPDATE entities SET
       type = COALESCE(${patch.type ?? null}, type),
-      status = COALESCE(${patch.status ?? null}, status),
-      followed = CASE ${patch.status ?? null}::text WHEN 'tracked' THEN true WHEN 'dismissed' THEN false ELSE followed END,
       fame = COALESCE(${patch.fame ?? null}, fame),
       fame_locked = COALESCE(${resolveFameLocked(patch)}, fame_locked)
     WHERE id = ${id}

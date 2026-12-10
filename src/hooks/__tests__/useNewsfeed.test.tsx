@@ -67,7 +67,7 @@ describe("useNewsfeed", () => {
       await result.current.trackCandidate(candidate);
     });
     const post = fetchFn.mock.calls.find(([, init]) => init?.method === "POST");
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ nameNorm: "cyan", action: "accept", type: "company" });
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ nameNorm: "cyan", attention: "watch" });
     expect(result.current.items[0].entities[0]).toMatchObject({ name: "Cyan", status: "tracked" });
     expect(result.current.items[0].candidates).toHaveLength(0);
   });

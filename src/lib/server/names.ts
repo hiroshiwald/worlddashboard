@@ -47,3 +47,33 @@ export async function setLevel(sql: Sql, id: number, attention: Level | null, no
   `;
   return true;
 }
+
+export const SNOOZE_DAYS = 7;
+export const SNOOZE_NEW_OUTLETS = 3;
+
+/** Ends each snooze that is 7 days old, or that 3 new outlets have broken:
+ * outlets whose first mention of the entity came after snooze_at. The name
+ * returns to To review with returned_at set. status and followed need no
+ * write: levelColumns gives the same columns for snooze and no level.
+ * Returns the number of names woken. */
+export async function wakeSnoozed(sql: Sql, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const rows = await sql`
+    UPDATE entities e SET attention = NULL, returned_at = ${nowIso}::timestamptz
+    WHERE e.attention = 'snooze' AND (
+      e.snooze_at IS NULL
+      OR e.snooze_at <= ${nowIso}::timestamptz - make_interval(days => ${SNOOZE_DAYS})
+      OR (
+        SELECT count(*) FROM (
+          SELECT a.source_name
+          FROM article_entities ae JOIN articles a ON a.id = ae.article_id
+          WHERE ae.entity_id = e.id
+          GROUP BY a.source_name
+          HAVING min(COALESCE(a.published_at, a.first_seen_at)) > e.snooze_at
+        ) AS fresh
+      ) >= ${SNOOZE_NEW_OUTLETS}
+    )
+    RETURNING e.id
+  `;
+  return rows.length;
+}

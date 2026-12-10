@@ -5,6 +5,7 @@ import {
   rollupEntityEdges,
   rollupRelations,
   rollupCandidate,
+  buildRegistryIndex,
   dedupeMentions,
   chunkArticles,
   countableMentions,
@@ -1149,5 +1150,26 @@ describe("isNameLikeAlias", () => {
     expect(isNameLikeAlias("Coca cola")).toBe(true);
     expect(isNameLikeAlias("COLA")).toBe(true);
     expect(isNameLikeAlias("קוקה קולה")).toBe(true);
+  });
+});
+
+describe("buildRegistryIndex", () => {
+  it("maps a merged name to its main entity, over a lower-id entity's alias", () => {
+    const index = buildRegistryIndex([
+      { id: "1", canonical_name: "Alexandria Ocasio", type: "person", aliases: ["AOC"], merged_into: null },
+      { id: "2", canonical_name: "Alexandria Ocasio-Cortez", type: "person", aliases: [], merged_into: null },
+      { id: "3", canonical_name: "AOC", type: "person", aliases: ["Ocasio-Cortez"], merged_into: "2" },
+    ]);
+    expect(index.get("aoc")).toEqual({ id: 2, canonicalName: "Alexandria Ocasio-Cortez", type: "person" });
+    expect(index.get("ocasio-cortez")?.id).toBe(2);
+    expect(index.get("alexandria ocasio")?.id).toBe(1);
+  });
+
+  it("without a merge, the lower id keeps the name", () => {
+    const index = buildRegistryIndex([
+      { id: "1", canonical_name: "Alexandria Ocasio", type: "person", aliases: ["AOC"], merged_into: null },
+      { id: "3", canonical_name: "AOC", type: "person", aliases: [], merged_into: null },
+    ]);
+    expect(index.get("aoc")?.id).toBe(1);
   });
 });

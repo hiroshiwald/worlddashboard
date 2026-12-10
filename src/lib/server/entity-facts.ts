@@ -166,13 +166,14 @@ function toMergeEntity(row: SqlRow): MergeEntity {
     type: String(row.type),
     aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: 0,
   };
 }
 
 async function loadMergeMembers(sql: Sql): Promise<Map<string, string[]>> {
   const rows = await sql`
-    SELECT id, canonical_name, type, aliases, wiki_title
+    SELECT id, canonical_name, type, aliases, not_aliases, wiki_title
     FROM entities WHERE status <> 'dismissed'`;
   return groupMembersById(rows.map(toMergeEntity));
 }

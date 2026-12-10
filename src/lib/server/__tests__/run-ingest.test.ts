@@ -13,6 +13,7 @@ vi.mock("@/lib/server/settings", () => ({ getSettings: vi.fn() }));
 vi.mock("@/lib/server/detectors", () => ({ runDetectors: vi.fn(), computeWarmupState: vi.fn() }));
 vi.mock("@/lib/server/signal-store", () => ({ persistSignals: vi.fn() }));
 vi.mock("@/lib/server/fame-sweep", () => ({ runFameSweep: vi.fn() }));
+vi.mock("@/lib/server/names", () => ({ wakeSnoozed: vi.fn() }));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
 const { getSql } = await import("@/lib/server/db");
@@ -22,29 +23,58 @@ const { getSettings } = await import("@/lib/server/settings");
 const { runDetectors, computeWarmupState } = await import("@/lib/server/detectors");
 const { persistSignals } = await import("@/lib/server/signal-store");
 const { runFameSweep } = await import("@/lib/server/fame-sweep");
+const { wakeSnoozed } = await import("@/lib/server/names");
 const { runIngest } = await import("../run-ingest");
 
 const FAKE_SETTINGS = { surprise_k: 3, dismiss_cooldown_hours: 72, brief_max_blocks: 10, warmup_days: 7, llm_monthly_budget_usd: 5, activity_paused: 0, activity_paused_since: 0 };
+
+const ENTITY_STATS = {
+  articlesProcessed: 0, mentionsWritten: 0, newEntities: 0, candidatesTouched: 0,
+  llm: {
+    used: false, articles: 0, monthCostUsd: 0,
+    batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes: null },
+    failureReasons: {},
+  },
+  entities: { autoAccepted: 0 }, relations: { written: 0 }, backfill: { submitted: 0, remaining: 0 },
+};
 
 beforeEach(() => {
   vi.mocked(fetchAllFeeds).mockResolvedValue({ items: [], feedsAttempted: 10, feedsSucceeded: 10, relayConfigured: false, feedDiagnostics: [] });
   vi.mocked(getSql).mockReturnValue((async () => []) as unknown as Sql);
   vi.mocked(persistArticles).mockResolvedValue({ inserted: 0, duplicates: 0 });
   vi.mocked(sweepRetention).mockResolvedValue({ expired: 0 });
-  vi.mocked(processNewArticles).mockResolvedValue({
-    articlesProcessed: 0, mentionsWritten: 0, newEntities: 0, candidatesTouched: 0,
-    llm: {
-      used: false, articles: 0, monthCostUsd: 0,
-      batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes: null },
-      failureReasons: {},
-    },
-    entities: { autoAccepted: 0 }, relations: { written: 0 }, backfill: { submitted: 0, remaining: 0 },
-  });
+  vi.mocked(processNewArticles).mockResolvedValue(ENTITY_STATS);
   vi.mocked(getSettings).mockResolvedValue(FAKE_SETTINGS);
   vi.mocked(runDetectors).mockResolvedValue([]);
   vi.mocked(computeWarmupState).mockReturnValue({ active: false, daysRemaining: 0 });
   vi.mocked(persistSignals).mockResolvedValue({ created: 0, refreshed: 0, suppressed: 0, purged: 0, expired: 0 });
   vi.mocked(runFameSweep).mockResolvedValue({ checked: 0, succeeded: 0, failed: 0, failureReasons: {} });
+  vi.mocked(wakeSnoozed).mockResolvedValue(0);
+});
+
+describe("runIngest: wake-snoozed stage", () => {
+  it("runs after process-entities and reports the names woken", async () => {
+    const order: string[] = [];
+    vi.mocked(processNewArticles).mockImplementation(async () => {
+      order.push("entities");
+      return ENTITY_STATS;
+    });
+    vi.mocked(wakeSnoozed).mockImplementation(async () => {
+      order.push("wake");
+      return 2;
+    });
+    const result = await runIngest();
+    expect(order).toEqual(["entities", "wake"]);
+    expect(result.body.snoozeWoken).toBe(2);
+  });
+
+  it("names the stage when it fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(wakeSnoozed).mockRejectedValue(new Error("db down"));
+    const result = await runIngest();
+    expect(result.status).toBe(500);
+    expect(result.body.stage).toBe("wake-snoozed");
+  });
 });
 
 describe("runIngest: fame sweep stage", () => {

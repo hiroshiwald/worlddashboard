@@ -15,7 +15,6 @@ describe("isGuarded", () => {
   it.each([
     ["POST", "/api/activity"],
     ["POST", "/api/candidates"],
-    ["POST", "/api/candidates/bulk"],
     ["POST", "/api/signals"],
     ["PATCH", "/api/entities/12"],
     ["POST", "/api/activity/"],

@@ -64,9 +64,9 @@ describe("toGraphEdges", () => {
 describe("mergedIntoById", () => {
   it("maps non-canonical members to the canonical id", () => {
     const entities = [
-      { id: "1", name: "Russia", type: "country", aliases: ["Russland"], wikiTitle: null, mentions: 10 },
-      { id: "2", name: "Russland", type: "country", aliases: [], wikiTitle: null, mentions: 2 },
-      { id: "3", name: "Chile", type: "country", aliases: [], wikiTitle: null, mentions: 2 },
+      { id: "1", name: "Russia", type: "country", aliases: ["Russland"], wikiTitle: null, notAliases: [], mentions: 10 },
+      { id: "2", name: "Russland", type: "country", aliases: [], wikiTitle: null, notAliases: [], mentions: 2 },
+      { id: "3", name: "Chile", type: "country", aliases: [], wikiTitle: null, notAliases: [], mentions: 2 },
     ];
     expect(mergedIntoById(entities)).toEqual(new Map([["2", "1"]]));
   });

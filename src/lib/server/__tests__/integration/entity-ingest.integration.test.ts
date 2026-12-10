@@ -147,6 +147,15 @@ describe.skipIf(!TEST_DATABASE_URL)("entity-ingest integration (real Postgres)",
     expect(new Set(jonas.source_names as string[])).toEqual(new Set(["Source A", "Source C", "Source D"]));
   });
 
+  it("keeps an existing entity's type when ingest sees the name again", async () => {
+    await sql!`INSERT INTO entities (canonical_name, type) VALUES ('Germany', 'person')`;
+    await seedArticles();
+    await processNewArticles(sql!);
+    const [germany] = await sql!`SELECT type FROM entities WHERE canonical_name = 'Germany'`;
+    expect(germany.type).toBe("person");
+    expect(await sql!`SELECT count(*)::int AS n FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.canonical_name = 'Germany'`).toEqual([{ n: 1 }]);
+  });
+
   it("writes one candidate_articles link per sighting: 12 outlets give 12 links", async () => {
     const topics = ["fraud", "trade", "mining", "shipping", "banking", "steel", "grain", "oil", "rail", "ports", "chips", "water"];
     const items = topics.map((topic, i) => makeItem({

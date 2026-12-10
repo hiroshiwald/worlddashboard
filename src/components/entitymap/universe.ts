@@ -36,6 +36,6 @@ export function nameRequest(item: EmergingItem, action: NameAction): NameRequest
     return { method: "PATCH", url: `/api/entities/${encodeURIComponent(item.key)}`, body: { status } };
   }
   const nameNorm = item.key.replace(/^cand:/, "");
-  if (action === "track") return { method: "POST", url: "/api/candidates", body: { nameNorm, action: "accept", type: item.type } };
-  return { method: "POST", url: "/api/candidates", body: { nameNorm, action: "dismiss" } };
+  if (action === "track") return { method: "POST", url: "/api/candidates", body: { nameNorm, attention: "watch" } };
+  return { method: "POST", url: "/api/candidates", body: { nameNorm, attention: "ignore" } };
 }

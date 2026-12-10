@@ -3,7 +3,7 @@ import { SESSION_COOKIE, isAdminToken } from "@/lib/server/session";
 
 export const config = { matcher: "/api/:path*" };
 
-const GUARDED_POST = new Set(["/api/activity", "/api/candidates", "/api/candidates/bulk", "/api/signals"]);
+const GUARDED_POST = new Set(["/api/activity", "/api/candidates", "/api/signals"]);
 const ENTITY_PATH = /^\/api\/entities\/[^/]+$/;
 
 export function isGuarded(method: string, pathname: string): boolean {

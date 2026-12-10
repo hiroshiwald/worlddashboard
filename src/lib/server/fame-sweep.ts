@@ -40,10 +40,17 @@ export interface FameCheckEntity {
   id: number;
   canonicalName: string;
   aliases: string[];
+  /** Names the owner said are not this entity: never merged back in. */
+  notAliases: string[];
 }
 
 function parseSweepCandidateRow(row: SqlRow): FameCheckEntity {
-  return { id: Number(row.id), canonicalName: String(row.canonical_name), aliases: toStringArray(row.aliases) };
+  return {
+    id: Number(row.id),
+    canonicalName: String(row.canonical_name),
+    aliases: toStringArray(row.aliases),
+    notAliases: toStringArray(row.not_aliases),
+  };
 }
 
 /** Tracked entities needing a (re)check: fame='unknown' means never checked
@@ -62,7 +69,7 @@ function parseSweepCandidateRow(row: SqlRow): FameCheckEntity {
  * prioritized over older ones once the batch is capped at 40. */
 async function selectSweepBatch(sql: Sql): Promise<FameCheckEntity[]> {
   const rows = await sql`
-    SELECT id, canonical_name, aliases
+    SELECT id, canonical_name, aliases, not_aliases
     FROM entities
     WHERE status = 'tracked'
       AND fame_locked = false
@@ -92,10 +99,10 @@ function findDictionaryAliases(canonicalName: string): string[] {
  * free, so it applies even when wikidataAliases is empty (a failed or
  * no-match lookup) — this alone is the fix for e.g. Ukraine lacking
  * "Kyiv"/"Kiev" (entity-ingest.ts's upsertNewEntities inserts every new
- * entity with an empty aliases array). */
-export function mergeAliases(existing: string[], wikidataAliases: string[], canonicalName: string): string[] {
+ * entity with an empty aliases array). A name in notAliases is never added. */
+export function mergeAliases(existing: string[], wikidataAliases: string[], canonicalName: string, notAliases: string[]): string[] {
   const merged = [...existing];
-  const seen = new Set(existing.map(normalizeName));
+  const seen = new Set([...existing, ...notAliases].map(normalizeName));
   seen.add(normalizeName(canonicalName)); // never add an alias identical to the canonical name itself
   const budget = Math.max(0, MAX_ALIASES - merged.length);
 
@@ -206,7 +213,7 @@ export async function checkAndWriteEntityFame(
   try {
     const result = batchMatch ? await lookupFameFromMatch(batchMatch, now) : await lookupWikidataFame(entity.canonicalName, now);
     const wikidataAliases = result.ok ? result.lookup.aliases : [];
-    const aliases = mergeAliases(entity.aliases, wikidataAliases, entity.canonicalName);
+    const aliases = mergeAliases(entity.aliases, wikidataAliases, entity.canonicalName, entity.notAliases);
 
     if (!result.ok) {
       await writeFailure(sql, entity.id, aliases);

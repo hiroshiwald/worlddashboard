@@ -4,7 +4,7 @@ import type { MergeEntity } from "../../soft-merge";
 import type { Sql, SqlRow } from "../db";
 
 function ent(id: string, name: string, extra: Partial<MergeEntity> = {}): MergeEntity {
-  return { id, name, type: "org", aliases: [], wikiTitle: null, mentions: 0, ...extra };
+  return { id, name, type: "org", aliases: [], wikiTitle: null, notAliases: [], mentions: 0, ...extra };
 }
 
 function row(id: number, name: string, extra: SqlRow = {}): SqlRow {

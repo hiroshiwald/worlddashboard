@@ -8,6 +8,7 @@ import { getSettings } from "@/lib/server/settings";
 import { runDetectors, computeWarmupState, WarmupState } from "@/lib/server/detectors";
 import { persistSignals } from "@/lib/server/signal-store";
 import { runFameSweep, FameSweepStats } from "@/lib/server/fame-sweep";
+import { wakeSnoozed } from "@/lib/server/names";
 
 const ingestCache = new Map<string, CacheEntry>();
 
@@ -103,6 +104,7 @@ export async function runIngest(): Promise<IngestResult> {
     const entityStats = await runStage("process-entities", () => processNewArticles(sql));
     counts.entities = entityStats;
     counts.llm = entityStats.llm;
+    counts.snoozeWoken = await runStage("wake-snoozed", () => wakeSnoozed(sql, new Date()));
     counts.signals = await runStage("detect-signals", async () => {
       const settings = await getSettings(sql);
       const candidates = await runDetectors(sql, settings);
