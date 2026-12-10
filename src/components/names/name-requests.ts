@@ -178,7 +178,8 @@ function recombineSteps(mainId: number, id: number, mainLevel: Level | null): St
     return [];
   };
   const restoreLevel: Step = async () => {
-    if (combined === null) throw new Error("The combine of this Undo did not run.");
+    // 409 makes it final: no retry of this step alone can run the combine.
+    if (combined === null) throw new RequestError("The combine of this Undo did not run.", 409);
     if (combined.level !== mainLevel) await patchLevel(mainId, mainLevel, combined.previousDates);
     return [];
   };

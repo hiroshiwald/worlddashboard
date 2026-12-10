@@ -147,6 +147,16 @@ describe("combine, No and separate", () => {
     ]);
   });
 
+  it("drops the level step of a Separate's Undo for good when its combine did not run", async () => {
+    const undo = await runSteps([separateMemberStep(5, 10, "snooze")]);
+    calls = [];
+    const error = await runSteps(undo.slice(2)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StepsError);
+    expect((error as StepsError).message).toBe("The combine of this Undo did not run.");
+    expect((error as StepsError).retry).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+
   it("sends only the failed level PATCH when the Undo of a Separate is tried again", async () => {
     const undo = await runSteps([separateMemberStep(5, 10, "snooze")]);
     failedPatches = 1;
