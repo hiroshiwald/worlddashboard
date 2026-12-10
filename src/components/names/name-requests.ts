@@ -1,0 +1,138 @@
+import type { Level, NameTarget } from "./types";
+
+// The screen's write requests (docs/entities-spec.md 4.3 to 4.5, 5.4 to
+// 5.6). A Step sends its requests and returns the Steps that undo them.
+
+export type Step = () => Promise<Step[]>;
+
+function errorOf(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const error = (body as { error?: unknown }).error;
+  if (typeof error === "string") return error;
+  return null;
+}
+
+async function send(url: string, method: "POST" | "PATCH", body: unknown): Promise<unknown> {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await res.text();
+  let data: unknown = null;
+  if (text !== "") data = JSON.parse(text);
+  if (!res.ok) throw new Error(errorOf(data) ?? `Request failed (${res.status})`);
+  return data;
+}
+
+function idOf(body: unknown): number {
+  const id = (body as { id?: unknown } | null)?.id;
+  if (typeof id !== "number" || !Number.isSafeInteger(id)) throw new Error("Unexpected response: no entity id");
+  return id;
+}
+
+async function patchLevel(id: number, attention: Level | null): Promise<void> {
+  await send(`/api/entities/${id}`, "PATCH", { attention });
+}
+
+async function decideCandidate(nameNorm: string, attention: Level | null): Promise<number> {
+  return idOf(await send("/api/candidates", "POST", { nameNorm, attention }));
+}
+
+/** Spec 5.5: a candidate becomes an entity with no level, for its id. */
+export async function ensureId(target: NameTarget): Promise<number> {
+  if (target.id !== null) return target.id;
+  return decideCandidate(target.nameNorm as string, null);
+}
+
+function patchStep(id: number, attention: Level | null): Step {
+  return async () => {
+    await patchLevel(id, attention);
+    return [];
+  };
+}
+
+/** Sets a level. Undo puts back the old level (a candidate's is none). */
+export function levelStep(target: NameTarget, attention: Level): Step {
+  return async () => {
+    if (target.id === null) {
+      const id = await decideCandidate(target.nameNorm as string, attention);
+      return [patchStep(id, null)];
+    }
+    await patchLevel(target.id, attention);
+    return [patchStep(target.id, target.attention)];
+  };
+}
+
+function separateStep(id: number, fromId: number, undo: boolean): Step {
+  return async () => {
+    await send("/api/entities/separate", "POST", { id, fromId, undo });
+    return [];
+  };
+}
+
+function combineIdsStep(mainId: number, memberIds: number[]): Step {
+  return async () => {
+    await send("/api/entities/combine", "POST", { mainId, memberIds });
+    return memberIds.map((id) => separateStep(id, mainId, true));
+  };
+}
+
+/** Combine: the members join the main. Undo separates each again (spec 5.6). */
+export function combineStep(main: NameTarget, members: NameTarget[]): Step {
+  return async () => {
+    const mainId = await ensureId(main);
+    const memberIds: number[] = [];
+    for (const member of members) memberIds.push(await ensureId(member));
+    return combineIdsStep(mainId, memberIds)();
+  };
+}
+
+/** No: the two names stay apart. Undo removes the No. */
+export function noStep(a: NameTarget, b: NameTarget): Step {
+  return async () => {
+    const aId = await ensureId(a);
+    const bId = await ensureId(b);
+    await separateStep(aId, bId, false)();
+    return [separateStep(aId, bId, true)];
+  };
+}
+
+/** Separate a combined name from its main. Undo combines it again. */
+export function separateMemberStep(id: number, mainId: number): Step {
+  return async () => {
+    await separateStep(id, mainId, false)();
+    return [combineIdsStep(mainId, [id])];
+  };
+}
+
+/** Duplicates (spec 5.10): combine the kept names, and a No with the main
+ * for each unchecked name. */
+export function groupCombineStep(mainId: number, keptIds: number[], apartIds: number[]): Step {
+  return async () => {
+    const undo = await combineIdsStep(mainId, keptIds)();
+    for (const id of apartIds) {
+      await separateStep(id, mainId, false)();
+      undo.push(separateStep(id, mainId, true));
+    }
+    return undo;
+  };
+}
+
+/** Not the same: a No for each pair of names. */
+export function groupApartStep(ids: number[]): Step {
+  return async () => {
+    const undo: Step[] = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      for (let j = i + 1; j < ids.length; j += 1) {
+        await separateStep(ids[i], ids[j], false)();
+        undo.push(separateStep(ids[i], ids[j], true));
+      }
+    }
+    return undo;
+  };
+}
+
+/** Runs steps in order (spec 5.4) and returns their undo steps, last first.
+ * Stops at the first failure and throws it. */
+export async function runSteps(steps: Step[]): Promise<Step[]> {
+  const undo: Step[] = [];
+  for (const step of steps) undo.unshift(...(await step()));
+  return undo;
+}

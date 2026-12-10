@@ -1,0 +1,21 @@
+// The screen reads the shapes GET /api/names returns (docs/entities-spec.md
+// 4.1, 4.2). Type-only imports: no server code reaches the client bundle.
+export type { Level } from "@/lib/server/names";
+export type { AlsoCalled, IgnoredRow, ListKey, NameLists, NameRow, Place, SearchMatch } from "@/lib/server/name-lists";
+import type { Level } from "@/lib/server/names";
+import type { ListKey } from "@/lib/server/name-lists";
+
+export type NamesView = ListKey | "duplicates" | "tracked";
+
+/** A name the owner can act on: an entity id, else a candidate's name_norm. */
+export interface NameTarget {
+  id: number | null;
+  nameNorm: string | null;
+  name: string;
+  attention: Level | null;
+}
+
+export function nameKey(target: { id: number | null; nameNorm: string | null }): string {
+  if (target.id !== null) return `e${target.id}`;
+  return `c${target.nameNorm}`;
+}
