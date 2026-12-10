@@ -65,7 +65,7 @@ describe("level and name actions", () => {
   });
 
   it("separates a combined name", async () => {
-    const action = separateAction({ id: 5, name: "Kestrel" }, 4);
+    const action = separateAction({ id: 5, name: "Kestrel" }, 4, "watch");
     expect(action.text).toBe("Kestrel is a separate name again.");
     await runSteps(action.steps);
     expect(sent).toEqual(['POST /api/entities/separate {"id":5,"fromId":4,"undo":false}']);

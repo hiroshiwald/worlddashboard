@@ -48,8 +48,9 @@ export function noAction(item: Item): Action | null {
   return { steps: [noStep(item.target, other)], text: `${item.target.name} and ${other.name} stay separate.` };
 }
 
-export function separateAction(member: AlsoCalled, mainId: number): Action {
-  return { steps: [separateMemberStep(member.id, mainId)], text: `${member.name} is a separate name again.` };
+/** `mainLevel`: the main's level now, which the Undo keeps. */
+export function separateAction(member: AlsoCalled, mainId: number, mainLevel: Level | null): Action {
+  return { steps: [separateMemberStep(member.id, mainId, mainLevel)], text: `${member.name} is a separate name again.` };
 }
 
 function choiceSteps(choice: Choice): Step[] {

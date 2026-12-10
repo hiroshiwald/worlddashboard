@@ -1,13 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { emptyText, INITIAL, screenReducer, visibleOf, type ScreenAction, type ScreenState } from "../name-screen-state";
 import { ignoredItem, type Item } from "../name-items";
-import type { Focus, NameLists } from "../types";
+import type { Focus, NameLists, SearchMatch } from "../types";
 
 const item = (id: number): Item => ignoredItem({ id, name: `N${id}`, alsoCalled: [] });
 const keep = (keys: string[]): ScreenAction => ({ type: "keep", keys, names: keys.map((k) => k.toUpperCase()) });
 const focus = (key: string): Focus => ({ key, name: key.toUpperCase() });
-const undo = (s: ScreenState, key: string) =>
-  screenReducer(screenReducer(s, { type: "undoing" }), { type: "undone", focus: focus(key) });
+// An action or an Undo that runs, then finishes with `target` as the row it wants.
+const settle = (s: ScreenState, target: Focus) =>
+  screenReducer(screenReducer(s, { type: "pending" }), { type: "settled", focus: target });
+const undo = (s: ScreenState, key: string) => settle(s, focus(key));
 const LISTS: NameLists = { review: [], mylist: [], snoozed: [], ignored: [{ id: 2, name: "B", alsoCalled: [] }, { id: 1, name: "A", alsoCalled: [] }] };
 
 describe("screenReducer", () => {
@@ -86,34 +88,44 @@ describe("screenReducer", () => {
 
   it("keeps the owner's cursor move, panel, sort, view or search made while the Undo ran, or after", () => {
     const keys = ["a", "c"];
-    const running = screenReducer(screenReducer({ ...INITIAL, cursor: "c" }, keep(keys)), { type: "undoing" });
+    const running = screenReducer(screenReducer({ ...INITIAL, cursor: "c" }, keep(keys)), { type: "pending" });
     const moves: ScreenAction[] = [
       { type: "move", keys, step: -1 }, { type: "cursor", key: "a" }, { type: "panel", item: { ...item(3), key: "a" } },
       { type: "sort", key: "m30" }, { type: "view", view: "mylist" }, { type: "search", text: "x" },
     ];
     for (const move of moves) {
-      const during = screenReducer(screenReducer(running, move), { type: "undone", focus: focus("b") });
+      const during = screenReducer(screenReducer(running, move), { type: "settled", focus: focus("b") });
       expect(during.want).toBeNull();
-      const after = screenReducer(screenReducer(running, { type: "undone", focus: focus("b") }), move);
+      const after = screenReducer(screenReducer(running, { type: "settled", focus: focus("b") }), move);
       expect(after.want).toBeNull();
     }
   });
 
   it("forgets the Undo when it did not run, and ignores an Undo that this screen did not start", () => {
-    const running = screenReducer(INITIAL, { type: "undoing" });
-    expect(screenReducer(running, { type: "undone", focus: null }).want).toBeNull();
-    expect(screenReducer(INITIAL, { type: "undone", focus: focus("b") }).want).toBeNull();
-    expect(screenReducer(running, keep(["a"])).want).toBe("undo");
+    const running = screenReducer(INITIAL, { type: "pending" });
+    expect(screenReducer(running, { type: "settled", focus: null }).want).toBeNull();
+    expect(screenReducer(INITIAL, { type: "settled", focus: focus("b") }).want).toBeNull();
+    expect(screenReducer(running, keep(["a"])).want).toBe("pending");
   });
 
   it("gives the cursor to a Combine's main after the reload, also a candidate main that is now an entity", () => {
     const before = screenReducer({ ...INITIAL, cursor: "e5" }, keep(["e1", "e2", "e5", "e3"]));
-    const entityMain = screenReducer(before, { type: "want", focus: focus("e9") });
+    const entityMain = settle(before, focus("e9"));
     expect(screenReducer(entityMain, keep(["e1", "e9", "e2", "e3"])).cursor).toBe("e9");
-    const candidateMain = screenReducer(before, { type: "want", focus: { key: "creko diq", name: "Reko Diq" } });
+    const candidateMain = settle(before, { key: "creko diq", name: "Reko Diq" });
     const reloaded = screenReducer(candidateMain, { type: "keep", keys: ["e1", "e77", "e3"], names: ["A", "Reko Diq", "C"] });
     expect(reloaded.cursor).toBe("e77");
     expect(screenReducer(entityMain, keep(["e1", "e2", "e3"])).cursor).toBe("e3");
+  });
+
+  it("keeps a Combine's target for its own reload when an older reload lands while it runs", () => {
+    const before = screenReducer({ ...INITIAL, cursor: "e5" }, { type: "keep", keys: ["e1", "creko diq", "e5", "e3"], names: ["A", "Reko Diq", "E", "C"] });
+    const running = screenReducer(before, { type: "pending" });
+    const older = screenReducer(running, { type: "keep", keys: ["e1", "creko diq", "e5", "e3"], names: ["A", "Reko Diq", "E", "C"] });
+    expect(older).toMatchObject({ cursor: "e5", want: "pending" });
+    const done = screenReducer(older, { type: "settled", focus: { key: "creko diq", name: "Reko Diq" } });
+    const reloaded = screenReducer(done, { type: "keep", keys: ["e1", "e77", "e3"], names: ["A", "Reko Diq", "C"] });
+    expect(reloaded.cursor).toBe("e77");
   });
 
   it("puts the cursor on the name of an opened panel", () => {
@@ -127,6 +139,19 @@ describe("visibleOf", () => {
     const searching = visibleOf({ ...INITIAL, view: "duplicates", search: "a" }, LISTS, [], []);
     expect(searching).toMatchObject({ searching: true, dup: false, items: [] });
     expect(visibleOf({ ...INITIAL, view: "tracked" }, LISTS, null, []).keys).toEqual([]);
+  });
+
+  it("gives each row's name, and the loaded data the rows come from", () => {
+    const list = visibleOf({ ...INITIAL, view: "ignored" }, LISTS, null, []);
+    expect(list).toMatchObject({ names: ["A", "B"], source: LISTS });
+    const matches: SearchMatch[] = [{
+      id: 2, nameNorm: null, name: "B", attention: "ignore", alsoCalled: [], place: "ignored", snoozeAt: null, wikiTitle: null, wikiPageviewsMonthly: null,
+    }];
+    const found = visibleOf({ ...INITIAL, search: "b" }, LISTS, matches, []);
+    expect(found).toMatchObject({ names: ["B"], source: matches });
+    const groups = [{ canonical: { id: "5", name: "Fed", type: "org", mentions14d: 1 }, members: [], reason: "wiki" as const, wikiTitle: null, storedAlias: null }];
+    expect(visibleOf({ ...INITIAL, view: "duplicates" }, LISTS, null, groups)).toMatchObject({ keys: ["g5"], names: ["Fed"], source: groups });
+    expect(visibleOf({ ...INITIAL, view: "tracked" }, LISTS, null, []).source).toBe(LISTS);
   });
 });
 

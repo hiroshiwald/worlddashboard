@@ -7,6 +7,7 @@ import type { NameTarget } from "../types";
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let nextId = 100;
+let failedPatches = 0;
 
 function respond(status: number, body: unknown) {
   return { ok: status < 400, status, text: async () => JSON.stringify(body) };
@@ -15,14 +16,20 @@ function respond(status: number, body: unknown) {
 beforeEach(() => {
   calls = [];
   nextId = 100;
+  failedPatches = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     calls.push({ url, method: String(init.method), body });
     if (url === "/api/candidates") return respond(200, { id: nextId++ });
+    if (init.method === "PATCH" && failedPatches > 0) {
+      failedPatches -= 1;
+      return respond(503, { error: "Database unavailable" });
+    }
     if (body.mainId === 409) return respond(409, { error: "Separate AOC first." });
     if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch" });
     if (url === "/api/entities/combine" && body.mainId === 9) return respond(200, { ok: true });
     if (url === "/api/entities/combine" && body.mainId === 10) return respond(200, { ok: true, previousLevel: "snooze", level: "watch" });
+    if (url === "/api/entities/combine" && body.mainId === 11) return respond(200, { ok: true, previousLevel: "priority", level: "priority" });
     if (body.mainId === 503) return respond(503, { error: "Database unavailable" });
     if (body.mainId === 401) return respond(401, { error: "Unauthorized" });
     if (body.mainId === 504) throw new TypeError("Failed to fetch");
@@ -94,7 +101,7 @@ describe("combine, No and separate", () => {
   });
 
   it("separates a combined name; undo removes the stored No, then combines again", async () => {
-    const undo = await runSteps([separateMemberStep(5, 1)]);
+    const undo = await runSteps([separateMemberStep(5, 1, "watch")]);
     await runSteps(undo);
     expect(sent()).toEqual([
       'POST /api/entities/separate {"id":5,"fromId":1,"undo":false}',
@@ -104,7 +111,7 @@ describe("combine, No and separate", () => {
   });
 
   it("keeps the main's level as it is when the undo of a Separate combines again", async () => {
-    const undo = await runSteps([separateMemberStep(5, 10)]);
+    const undo = await runSteps([separateMemberStep(5, 10, "snooze")]);
     calls = [];
     expect(await runSteps(undo)).toEqual([]);
     expect(sent()).toEqual([
@@ -112,6 +119,24 @@ describe("combine, No and separate", () => {
       'POST /api/entities/combine {"mainId":10,"memberIds":[5]}',
       'PATCH /api/entities/10 {"attention":"snooze"}',
     ]);
+  });
+
+  it("puts back the main's level of the Separate, also when an earlier try raised it", async () => {
+    const undo = await runSteps([separateMemberStep(5, 11, "watch")]);
+    calls = [];
+    await runSteps(undo);
+    expect(sent().slice(2)).toEqual(['PATCH /api/entities/11 {"attention":"watch"}']);
+  });
+
+  it("sends only the failed level PATCH when the Undo of a Separate is tried again", async () => {
+    const undo = await runSteps([separateMemberStep(5, 10, "snooze")]);
+    failedPatches = 1;
+    const error = await runSteps(undo).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StepsError);
+    expect((error as StepsError).retry).toBe(true);
+    calls = [];
+    await runSteps((error as StepsError).remaining);
+    expect(sent()).toEqual(['PATCH /api/entities/10 {"attention":"snooze"}']);
   });
 
   it("combines a duplicate group with a No for each unchecked name, and undoes each request", async () => {

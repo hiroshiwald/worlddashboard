@@ -42,7 +42,9 @@ describe("useNameActions", () => {
   it("runs an action, shows its toast, reloads, and undoes it", async () => {
     const onChanged = vi.fn();
     const { result } = renderHook(() => useNameActions(onChanged));
-    await act(() => result.current.run([step("a")], "Done.", A));
+    let done = false;
+    await act(async () => { done = await result.current.run([step("a")], "Done.", A); });
+    expect(done).toBe(true);
     expect(result.current.toast).toBe("Done.");
     expect(result.current.canUndo).toBe(true);
     expect(onChanged).toHaveBeenCalledTimes(1);
@@ -56,7 +58,9 @@ describe("useNameActions", () => {
   it("on a failure shows the error, reloads, and keeps the Undo of the finished steps", async () => {
     const onChanged = vi.fn();
     const { result } = renderHook(() => useNameActions(onChanged));
-    await act(() => result.current.run([step("a"), step("b", { fail: true }), step("c")], "Done.", A));
+    let done = true;
+    await act(async () => { done = await result.current.run([step("a"), step("b", { fail: true }), step("c")], "Done.", A); });
+    expect(done).toBe(false);
     expect(result.current.errors).toEqual(["b failed"]);
     expect(result.current.toast).toBeNull();
     expect(onChanged).toHaveBeenCalledTimes(1);
@@ -68,9 +72,11 @@ describe("useNameActions", () => {
   it("refuses an action while another runs, and says so", async () => {
     const { result } = renderHook(() => useNameActions(vi.fn()));
     const slow = gate();
-    let first: Promise<void> = Promise.resolve();
+    let first: Promise<boolean> = Promise.resolve(true);
     act(() => { first = result.current.run([step("a", { gate: slow.promise })], "A.", A); });
-    await act(() => result.current.run([step("b")], "B.", B));
+    let done = true;
+    await act(async () => { done = await result.current.run([step("b")], "B.", B); });
+    expect(done).toBe(false);
     expect(result.current.errors).toEqual([BUSY_MESSAGE]);
     slow.open();
     await act(() => first);
@@ -81,7 +87,7 @@ describe("useNameActions", () => {
     const { result } = renderHook(() => useNameActions(vi.fn()));
     await act(() => result.current.run([step("a")], "A.", A));
     const slow = gate();
-    let second: Promise<void> = Promise.resolve();
+    let second: Promise<boolean> = Promise.resolve(true);
     act(() => { second = result.current.run([step("b", { gate: slow.promise })], "B.", B); });
     let cursor: Focus | null | "unset" = "unset";
     await act(async () => { cursor = await result.current.undo(); });

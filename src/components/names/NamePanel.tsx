@@ -13,7 +13,7 @@ import { AlsoLine, LevelButtons, SnoozeLines, SuggestLine, trapTab, WellKnownLin
 export interface PanelHandlers {
   close: () => void;
   level: (item: Item, level: Level) => void;
-  separate: (member: AlsoCalled, mainId: number) => void;
+  separate: (member: AlsoCalled, mainId: number, mainLevel: Level | null) => void;
   combineSuggested: (item: Item) => void;
   no: (item: Item) => void;
 }
@@ -36,7 +36,7 @@ function AlsoSection({ item, admin, s, on }: PanelProps) {
         {members.map((m) => (
           <li key={m.id} className={`text-sm ${s.STRONG}`}>
             {m.name}
-            {admin && <button type="button" className={`ml-2 text-xs ${s.ACCENT} hover:underline`} onClick={() => on.separate(m, mainId)}>Separate</button>}
+            {admin && <button type="button" className={`ml-2 text-xs ${s.ACCENT} hover:underline`} onClick={() => on.separate(m, mainId, item.target.attention)}>Separate</button>}
           </li>
         ))}
       </ul>

@@ -133,7 +133,7 @@ function useDocumentKeys(handler: (ev: KeyboardEvent) => void): void {
 
 /** The cursor follows the rows at each reload; the focused row takes keyboard
  * focus unless the panel, a dialog or the search box has it. */
-function useCursor(ctx: ScreenContext): void {
+export function useCursor(ctx: Pick<ScreenContext, "state" | "visible" | "dispatch">): void {
   const { state, visible, dispatch } = ctx;
   const sig = visible.keys.join("\n");
   const active = state.panel === null && state.dialog === null;

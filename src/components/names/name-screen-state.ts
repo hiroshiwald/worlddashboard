@@ -20,8 +20,9 @@ export interface ScreenState {
   rows: readonly string[];
   /** The row that gets the cursor at the next reload if it shows: a
    * Combine's main (mockup combine()) or an Undo's row (mockup undo()).
-   * "undo" while an Undo runs. Any cursor move of the owner drops it. */
-  want: Focus | "undo" | null;
+   * "pending" while their requests run, so an older reload cannot use it
+   * up. Any cursor move of the owner drops it. */
+  want: Focus | "pending" | null;
   panel: Item | null;
   dialog: DialogState | null;
 }
@@ -38,9 +39,8 @@ export type ScreenAction =
   | { type: "cursor"; key: string | null }
   | { type: "move"; keys: string[]; step: number }
   | { type: "keep"; keys: string[]; names: string[] }
-  | { type: "want"; focus: Focus }
-  | { type: "undoing" }
-  | { type: "undone"; focus: Focus | null }
+  | { type: "pending" }
+  | { type: "settled"; focus: Focus | null }
   | { type: "panel"; item: Item | null }
   | { type: "dialog"; dialog: DialogState | null };
 
@@ -99,7 +99,7 @@ function focusIndex(keys: string[], names: string[], focus: Focus): number {
  * keeps its row, or goes to the row that takes its place (mockup replaceCursor). */
 function keep(prev: ScreenState, keys: string[], names: string[]): ScreenState {
   let want = prev.want;
-  if (want !== null && want !== "undo") {
+  if (want !== null && want !== "pending") {
     const at = focusIndex(keys, names, want);
     if (at !== -1) return { ...prev, rows: keys, want: null, cursor: keys[at] };
     want = null;
@@ -116,10 +116,10 @@ function openPanel(state: ScreenState, item: Item | null): ScreenState {
   return { ...state, panel: item, cursor: item.key, want: null };
 }
 
-/** The Undo that this screen started has run: its row is wanted at the next
- * reload, unless the owner moved the cursor while it ran. */
-function undone(state: ScreenState, focus: Focus | null): ScreenState {
-  if (state.want !== "undo") return state;
+/** A Combine or an Undo that this screen started has run: its row is wanted
+ * at the next reload, unless the owner moved the cursor while it ran. */
+function settled(state: ScreenState, focus: Focus | null): ScreenState {
+  if (state.want !== "pending") return state;
   return { ...state, want: focus };
 }
 
@@ -137,9 +137,8 @@ export function screenReducer(state: ScreenState, action: ScreenAction): ScreenS
     case "cursor": return { ...state, cursor: action.key, want: null };
     case "move": return move(state, action.keys, action.step);
     case "keep": return keep(state, action.keys, action.names);
-    case "want": return { ...state, want: action.focus };
-    case "undoing": return { ...state, want: "undo" };
-    case "undone": return undone(state, action.focus);
+    case "pending": return { ...state, want: "pending" };
+    case "settled": return settled(state, action.focus);
     case "panel": return openPanel(state, action.item);
     case "dialog": return { ...state, dialog: action.dialog };
   }

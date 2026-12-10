@@ -109,8 +109,9 @@ export interface NameActions {
   errors: string[];
   toast: string | null;
   canUndo: boolean;
-  /** `focus` is the row the cursor goes back to after an Undo (mockup save(ids)). */
-  run: (steps: Step[], text: string, focus: Focus) => Promise<void>;
+  /** `focus` is the row the cursor goes back to after an Undo (mockup save(ids)).
+   * Resolves to true when every step ran. */
+  run: (steps: Step[], text: string, focus: Focus) => Promise<boolean>;
   /** Resolves to the action's row when its Undo ran, else null. */
   undo: () => Promise<Focus | null>;
   dismissErrors: () => void;
@@ -184,10 +185,12 @@ export function useNameActions(onChanged: () => void): NameActions {
     addErrors([BUSY_MESSAGE]);
     return true;
   }, [busyRef, addErrors]);
-  const run = useCallback(async (steps: Step[], text: string, focus: Focus) => {
-    if (refuseWhenBusy()) return;
+  const run = useCallback(async (steps: Step[], text: string, focus: Focus): Promise<boolean> => {
+    if (refuseWhenBusy()) return false;
     setToast(null);
-    if (await execute(steps, focus, false)) setToast(text);
+    const done = await execute(steps, focus, false);
+    if (done) setToast(text);
+    return done;
   }, [execute, refuseWhenBusy]);
   const undo = useCallback(async (): Promise<Focus | null> => {
     if (refuseWhenBusy()) return null;

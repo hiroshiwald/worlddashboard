@@ -136,22 +136,30 @@ export function noStep(a: NameTarget, b: NameTarget): Step {
   };
 }
 
-/** The second half of a Separate's undo: combine again, and keep the main's
- * level as it is now when the combine would raise it. */
-function recombineStep(mainId: number, id: number): Step {
-  return async () => {
-    const { previousLevel, level } = await combine(mainId, [id]);
-    if (previousLevel !== level) await patchLevel(mainId, previousLevel);
+/** The rest of a Separate's undo: combine again, then put back `mainLevel`
+ * when the combine answers another level. One request per step, so a retry
+ * after a failure sends only the requests that did not run. The level PATCH
+ * reads the level of the last combine answer; it runs only after a combine. */
+function recombineSteps(mainId: number, id: number, mainLevel: Level | null): Step[] {
+  let level: Level | null = mainLevel;
+  const combineAgain: Step = async () => {
+    level = (await combine(mainId, [id])).level;
     return [];
   };
+  const restoreLevel: Step = async () => {
+    if (level !== mainLevel) await patchLevel(mainId, mainLevel);
+    return [];
+  };
+  return [combineAgain, restoreLevel];
 }
 
 /** Separate a combined name from its main, which also stores a No. Undo
- * first removes the No (the name is not merged then), then combines again. */
-export function separateMemberStep(id: number, mainId: number): Step {
+ * first removes the No (the name is not merged then), then combines again
+ * and keeps the main at `mainLevel`, its level at the Separate. */
+export function separateMemberStep(id: number, mainId: number, mainLevel: Level | null): Step {
   return async () => {
     await separateStep(id, mainId, false)();
-    return [separateStep(id, mainId, true), recombineStep(mainId, id)];
+    return [separateStep(id, mainId, true), ...recombineSteps(mainId, id, mainLevel)];
   };
 }
 
