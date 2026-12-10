@@ -103,18 +103,20 @@ export function makeCommands(data: CommandData, dispatch: Dispatch<ScreenAction>
       actions.dismissToast();
       dispatch({ type: "dialog", dialog: withListedItems(dialog, data.lists.lists) });
     },
-    // As in the mockup, the selection stays when there is nothing to undo.
-    // The pending mark makes the Undo this screen's; a cursor move while it runs drops the mark.
-    undo: () => {
-      const runs = actions.canUndo && !actions.busy;
-      if (runs) {
-        dispatch(CLEAR);
-        dispatch(PENDING);
-      }
-      // Detached on purpose: undo() catches every error, shows it in ErrorToast and resolves to null.
-      void actions.undo().then((focus) => {
-        if (runs) dispatch({ type: "settled", focus });
-      });
-    },
+    undo: () => undoLast(actions, dispatch),
   };
+}
+
+// As in the mockup, the selection stays when there is nothing to undo.
+// The pending mark makes the Undo this screen's; a cursor move while it runs drops the mark.
+function undoLast(actions: CommandData["actions"], dispatch: Dispatch<ScreenAction>): void {
+  const runs = actions.canUndo && !actions.busy;
+  if (runs) {
+    dispatch(CLEAR);
+    dispatch(PENDING);
+  }
+  // Detached on purpose: undo() catches every error, shows it in ErrorToast and resolves to null.
+  void actions.undo().then((focus) => {
+    if (runs) dispatch({ type: "settled", focus });
+  });
 }

@@ -8,14 +8,16 @@ import { rowItem, type Item } from "../name-items";
 import type { NameRow } from "../types";
 
 let sent: string[] = [];
+let combinedLevel: string | null = null;
 
 beforeEach(() => {
   sent = [];
+  combinedLevel = null;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     sent.push(`${init.method} ${url} ${String(init.body)}`);
     let body = { ok: true } as unknown;
     if (url === "/api/candidates") body = { id: 100 };
-    if (url === "/api/entities/combine") body = { ok: true, previousLevel: null, level: null };
+    if (url === "/api/entities/combine") body = { ok: true, previousLevel: null, level: combinedLevel };
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   }));
 });
@@ -67,8 +69,11 @@ describe("level and name actions", () => {
   it("separates a combined name", async () => {
     const action = separateAction({ id: 5, name: "Kestrel" }, 4, "watch");
     expect(action.text).toBe("Kestrel is a separate name again.");
-    await runSteps(action.steps);
+    const undo = await runSteps(action.steps);
     expect(sent).toEqual(['POST /api/entities/separate {"id":5,"fromId":4,"undo":false}']);
+    combinedLevel = "priority";
+    await runSteps(undo);
+    expect(sent.at(-1)).toBe('PATCH /api/entities/4 {"attention":"watch"}');
   });
 });
 

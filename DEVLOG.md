@@ -344,3 +344,9 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - Decisions made alone: (1) The level restore after a Separate's Undo PATCHes only when the level differs, because a PATCH to Snooze restarts the 7 days. (2) A stale reload that lands in the few milliseconds between the end of a Combine and React's next render can still take the target; closing that gap needs a version stamp on each reload, which is more code than the gap is worth.
 - Verification: review run wf_f66c1fe1-dd4 (15 agents, no errors) found 5 issues; both skeptics confirmed each; all 5 are fixed here. tsc, 1681 tests (1 skip) and the build pass. Playwright: 16 behavior checks, 3 cursor checks, 2 logout checks and 3 slow-answer cursor checks pass.
 - Build progress: fixes done. Next: a last review of this commit, then the final summary.
+
+## 2026-12-10 Entities build: fixes from the review of 2f32fd6 to 984a20c
+- What changed: the Undo command moved out of `makeCommands` (`undoLast`), so the function is 39 lines. New tests follow the main's level from the panel to the Separate's Undo: a NamePanel render test, a screen command test that runs the steps given to `run` and their undo, and a name command test that checks the level PATCH.
+- What it affected: `screen-commands.ts` and tests only. No change in behavior.
+- Verification: review run wf_c23d14ee-aac (8 agents, no errors) found no behavior defect and 2 rule or test gaps; both skeptics confirmed each; both are fixed here. tsc, 1682 tests (1 skip), the build and 24 Playwright checks pass.
+- Build progress: all stages built and verified. Next: the owner applies the go-live steps in `docs/entities-build-report.md` section 2.

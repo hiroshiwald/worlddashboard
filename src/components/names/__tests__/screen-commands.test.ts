@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { MergeGroupData } from "@/components/entities/types";
 import { makeCommands, type CommandData } from "../screen-commands";
+import { runSteps } from "../name-requests";
 import { rowItem, type Item } from "../name-items";
 import type { ScreenAction } from "../name-screen-state";
 import type { Focus, NameRow } from "../types";
@@ -96,10 +97,23 @@ describe("makeCommands", () => {
     expect(dispatched).toEqual([]);
   });
 
-  it("runs a Separate with the separated name as the Undo target", () => {
+  it("runs a Separate with the separated name as the Undo target, and the main's level for its Undo", async () => {
     const { data, commands } = setup();
     commands.separate({ id: 5, name: "N5" }, 9, "watch");
     expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), "N5 is a separate name again.", { key: "e5", name: "N5" });
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      sent.push(`${init.method} ${url} ${String(init.body)}`);
+      const body = url === "/api/entities/combine" ? { ok: true, previousLevel: "watch", level: "priority" } : { ok: true };
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    }));
+    try {
+      const steps = vi.mocked(data.actions.run).mock.calls[0][0];
+      await runSteps(await runSteps(steps));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(sent.at(-1)).toBe('PATCH /api/entities/9 {"attention":"watch"}');
   });
 
   it("keeps the first group for the Undo of a group action", () => {
