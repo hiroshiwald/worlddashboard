@@ -288,3 +288,8 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What it affected: Combine and Separate only.
 - Gotchas: in a data-modifying CTE every part sees the same snapshot, so `taken` in `splitMember` still sees the `merged_links` rows that `rec` deletes; the `other.entity_id <> id` filter keeps the member's own rows out of the "another member recorded it" check.
 - Build progress: stage 6 in progress (spec 5). Pure helpers (`src/components/names/name-format.ts`) and request steps (`name-requests.ts`) are written and tested.
+
+## 2026-12-10 Entities build, stage 6 checkpoint (WIP, pushed ee519e1)
+- What changed: the names screen (`src/components/names/`) replaces the Review queue as the Entities tab default. The Review queue, GET /api/candidates, the tab count, `MergesView` and `SegmentedControl` are gone. Stage 5 fixes from its verification run: `loadSinceSnooze` (one aggregate query over every link) replaces `sinceStats`, so an outlet seen before the 30-day window is not new and the mention load stays at 30 days; search sorts by place before its 50-match cap and returns `attention`; the candidate fame check does nothing after the deadline; `busiestDay` uses explicit ifs.
+- What it affected: the Entities tab, HeaderBar, TabContent, useDashboardTable, GET /api/names.
+- Build progress: stage 6 (spec 5) code written, tests pass. Next: check the screen with Playwright against the mockup at 1440 px, then the stage 6 verification run.
