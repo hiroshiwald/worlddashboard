@@ -104,6 +104,7 @@ export function PlaceLine({ place, snoozeAt, s }: { place: Place; snoozeAt: stri
   if (place === "mylist") return <Line className={s.MUTED}>In My list</Line>;
   if (place === "snoozed" && snoozeAt !== null) return <Line className={s.MUTED}>{snoozeText(snoozeAt)}</Line>;
   if (place === "ignored") return <Line className={s.MUTED}>Ignored</Line>;
+  if (place === "unlisted") return <Line className={s.MUTED}>In no list yet</Line>;
   return null;
 }
 

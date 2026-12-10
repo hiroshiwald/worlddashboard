@@ -153,6 +153,20 @@ describe.skipIf(!TEST_DATABASE_URL)("name lists integration (real Postgres)", ()
     expect(lists.review.find((r) => r.id === review)).toMatchObject({ sameAs: null });
   });
 
+  it("search finds a name on no list, once, after the lists and before the famous names, and no fragment", async () => {
+    await candidate("kestrel early", "Kestrel Early", ["A"]);
+    await candidate("kestrel unknown", "Kestrel Unknown", ["A", "B"], { fame: "unknown" });
+    await candidate("kestrel review", "Kestrel Review", ["A", "B", "C"]);
+    await candidate("why kestrel", "Why Kestrel", ["A"]);
+    await entity("Kestrel Old");
+    await candidate("kestrel old", "Kestrel Old", ["A"]);
+    await entity("Kestrel Famous", { fame: "famous" });
+    expect((await searchNames(sql!, "kestrel", NOW)).map((m) => [m.name, m.place])).toEqual([
+      ["Kestrel Review", "review"], ["Kestrel Early", "unlisted"], ["Kestrel Old", "unlisted"],
+      ["Kestrel Unknown", "unlisted"], ["Kestrel Famous", "well_known"],
+    ]);
+  });
+
   it("search shows a famous candidate with the name of an entity once", async () => {
     await entity("Iran", { attention: "watch" });
     await candidate("iran", "Iran", ["A"], { fame: "famous" });

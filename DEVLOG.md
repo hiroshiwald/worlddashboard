@@ -368,3 +368,8 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What it affected: `name-requests.ts` and its test, the spec, this file.
 - Verification: review run wf_86cd492b-b2d (6 agents, no errors) found 2 issues; both skeptics confirmed each; both are fixed here.
 - Build progress: done. Next: the owner applies the go-live steps in `docs/entities-build-report.md` section 2.
+
+## 2026-12-10 Entities build: search finds names in no list (owner answer)
+- What changed: the owner answered the two open questions. (1) Yes: search finds every unmerged entity and every candidate that is not an entity, except fragments, with the new place `unlisted` ("In no list yet") between Ignored and well known. `loadFamous` became `loadUnlisted` (no fame filter); a famous name in no list stays `well_known`. A name already in a list shows once, in its list. Spec 4.2 updated. (2) Duplicates after Not the same: left as it is. Report section 2 rewritten again for the owner: which service is which (Neon keeps the data, Vercel shows the site), one paste and one Run in Neon, and requests to send to a Claude Code session.
+- What it affected: `name-lists.ts`, `name-shapes.ts`, `NameParts.tsx`, their tests, the spec, the report.
+- Gotchas: candidates are deleted 14 days after they were last seen (`ingest-writer.ts`), so search finds an early name for 14 days after its last article. A search now loads every candidate and every unmerged entity with no level; the candidate table stays small because of that 14-day delete.

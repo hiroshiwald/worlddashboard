@@ -1,5 +1,5 @@
 import type { Sql, SqlRow } from "./db";
-import { fold, isLevel, isReviewable, sameAs, type Level, type SameAsMatch, type SameAsRow } from "./names";
+import { fold, isFragment, isLevel, isReviewable, sameAs, type Level, type SameAsMatch, type SameAsRow } from "./names";
 import { loadMentions, loadSinceSnooze, mentionStats, type LoadedMentions, type Mention, type MentionStats, type SinceSnooze } from "./name-mentions";
 
 // The four lists of the Entities tab and the name search
@@ -11,7 +11,7 @@ const MIN_CANDIDATE_OUTLETS = 3;
 export const MAX_MATCHES = 50;
 
 export type ListKey = "review" | "mylist" | "snoozed" | "ignored";
-export type Place = ListKey | "well_known";
+export type Place = ListKey | "unlisted" | "well_known";
 
 export interface AlsoCalled {
   id: number;
@@ -76,8 +76,8 @@ export interface NameInput {
 
 export interface NameInputs {
   names: NameInput[];
-  /** Famous names in no list, for search only. */
-  famous: NameInput[];
+  /** Names in no list, for search only. Some are also in `names`. */
+  unlisted: NameInput[];
   merged: { id: number; name: string; mainId: number }[];
   /** fold() of every entity's canonical name. */
   entityNames: Set<string>;
@@ -203,23 +203,37 @@ function isMatch(match: SearchMatch, needle: string): boolean {
   return texts.some((text) => fold(text).includes(needle));
 }
 
-const PLACE_ORDER: Record<Place, number> = { review: 0, mylist: 1, snoozed: 2, ignored: 3, well_known: 4 };
+const PLACE_ORDER: Record<Place, number> = { review: 0, mylist: 1, snoozed: 2, ignored: 3, unlisted: 4, well_known: 5 };
 
-// To review, My list, Snoozed, Ignored, well known; A to Z in each.
+// To review, My list, Snoozed, Ignored, no list, well known; A to Z in each.
 function compareMatches(a: SearchMatch, b: SearchMatch): number {
   const d = PLACE_ORDER[a.place] - PLACE_ORDER[b.place];
   if (d !== 0) return d;
   return fold(a.name).localeCompare(fold(b.name));
 }
 
+function keyOf(n: NameInput): string {
+  if (n.kind === "entity") return `e${n.id}`;
+  return `c${n.nameNorm}`;
+}
+
+function unlistedPlace(n: NameInput): Place {
+  if (n.fame === "famous") return "well_known";
+  return "unlisted";
+}
+
 /** Pure. The first 50 matches in place order: names from the lists, then
- * the famous names, where fold(q) is part of fold() of the name, a merged
- * name or the wiki_title. */
+ * the names in no list (well known last), where fold(q) is part of fold()
+ * of the name, a merged name or the wiki_title. */
 export function matchNames(inputs: NameInputs, q: string, now: Date): SearchMatch[] {
   const needle = fold(q);
   const byMain = alsoCalledByMain(inputs.merged);
-  const all = placeAll(inputs, now).map((p) => toMatch(p.input, p.place, alsoCalledOf(p.input, byMain)));
-  for (const n of inputs.famous) all.push(toMatch(n, "well_known", alsoCalledOf(n, byMain)));
+  const placed = placeAll(inputs, now);
+  const all = placed.map((p) => toMatch(p.input, p.place, alsoCalledOf(p.input, byMain)));
+  const listed = new Set(placed.map((p) => keyOf(p.input)));
+  for (const n of inputs.unlisted) {
+    if (!listed.has(keyOf(n))) all.push(toMatch(n, unlistedPlace(n), alsoCalledOf(n, byMain)));
+  }
   return all.filter((match) => isMatch(match, needle)).sort(compareMatches).slice(0, MAX_MATCHES);
 }
 
@@ -290,25 +304,26 @@ async function loadListCandidates(sql: Sql, since30: string): Promise<NameInput[
   return rows.map(toCandidateInput);
 }
 
-/** Famous names in no list: unmerged entities with no level that never
- * came back from a snooze, and famous candidates that are not an entity. */
-async function loadFamous(sql: Sql, entityNames: Set<string>): Promise<NameInput[]> {
+/** Names that can be in no list: unmerged entities with no level that never
+ * came back from a snooze, and candidates that are not an entity. A
+ * fragment is left out (spec 3.5 rule 1). */
+async function loadUnlisted(sql: Sql, entityNames: Set<string>): Promise<NameInput[]> {
   const entityRows = await sql`
     SELECT id, canonical_name, type, attention, fame, wiki_title, wiki_pageviews_monthly,
            first_seen_at, snooze_at, returned_at, not_aliases
     FROM entities
-    WHERE merged_into IS NULL AND attention IS NULL AND returned_at IS NULL AND fame = 'famous'`;
+    WHERE merged_into IS NULL AND attention IS NULL AND returned_at IS NULL`;
   const candidateRows = await sql`
     SELECT name_norm, display_name, type_hint, fame, wiki_title, wiki_pageviews_monthly, first_seen_at,
            cardinality(source_names) AS outlets
-    FROM entity_candidates WHERE fame = 'famous'`;
+    FROM entity_candidates`;
   const candidates = candidateRows.map(toCandidateInput).filter((c) => !entityNames.has(fold(c.name)));
-  return [...entityRows.map(toEntityInput), ...candidates];
+  return [...entityRows.map(toEntityInput), ...candidates].filter((n) => !isFragment(n.name));
 }
 
-/** Read-only. Every row the lists (and, with withFamous, the search) need,
- * in at most eight queries. */
-export async function loadNameInputs(sql: Sql, now: Date, withFamous: boolean): Promise<NameInputs> {
+/** Read-only. Every row the lists (and, with withUnlisted, the search)
+ * need, in at most eight queries. */
+export async function loadNameInputs(sql: Sql, now: Date, withUnlisted: boolean): Promise<NameInputs> {
   const since30 = new Date(now.getTime() - LIST_DAYS * DAY_MS).toISOString();
   const entities = await loadListEntities(sql, since30);
   const allRows = await sql`SELECT id, canonical_name, merged_into FROM entities`;
@@ -327,9 +342,9 @@ export async function loadNameInputs(sql: Sql, now: Date, withFamous: boolean): 
     new Date(since30),
   );
   const sinceSnooze = await loadSinceSnooze(sql, entities.filter(needsSinceSnooze).map((e) => e.id as number));
-  let famous: NameInput[] = [];
-  if (withFamous) famous = await loadFamous(sql, entityNames);
-  return { names: [...entities, ...candidates], famous, merged, entityNames, mentions, sinceSnooze };
+  let unlisted: NameInput[] = [];
+  if (withUnlisted) unlisted = await loadUnlisted(sql, entityNames);
+  return { names: [...entities, ...candidates], unlisted, merged, entityNames, mentions, sinceSnooze };
 }
 
 export async function loadNames(sql: Sql, now: Date): Promise<NameLists> {

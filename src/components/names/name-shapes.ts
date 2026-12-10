@@ -75,7 +75,7 @@ export function isIgnoredRow(value: unknown): boolean {
   return isRec(value) && isId(value.id) && isText(value.name) && isListOf(value.alsoCalled, isAlsoCalled);
 }
 
-const PLACES: ReadonlySet<unknown> = new Set(["review", "mylist", "snoozed", "ignored", "well_known"]);
+const PLACES: ReadonlySet<unknown> = new Set(["review", "mylist", "snoozed", "ignored", "unlisted", "well_known"]);
 
 export function isMatch(value: unknown): boolean {
   if (!isRec(value) || !isTarget(value) || !PLACES.has(value.place)) return false;
