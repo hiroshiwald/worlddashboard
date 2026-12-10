@@ -249,3 +249,9 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What changed: added `docs/entities-build-handoff.md`, the instructions for a new session that builds the Entities tab from the spec and mockup, starting 3:00 AM Pacific on Dec 10. Spec 3.9 now keeps the display order of `buildMergeGroups` and adds a `main-name` order for suggestions only; spec 5.1 names the bulk POST route and its middleware entry.
 - What it affected: docs only. Nothing at runtime.
 - Gotchas: the app reads only `DATABASE_URL`, so a build session must never set it, even to run the app; use `page.route()` fixtures instead. `scripts/migrate.mjs` splits migrations on every `;`, so migration 013 must have no DO blocks or functions. `npm test` does not type-check; CI runs `npx tsc --noEmit` first.
+
+## 2026-12-10 Entities build, stage 1: the Ignore bug
+- What changed: `resolveConflictedCandidate` (`src/lib/server/candidate-actions.ts`) now takes the status. Ignore on a name that already exists as an entity sets `status = 'dismissed'` and `followed = false`. Accept on an existing entity sets `status = 'tracked'` and `followed = true`. Fixed the stale idempotency test in `entity-ingest.integration.test.ts` (it lacked the `backfill` field).
+- What it affected: POST /api/candidates and the bulk route for names that exist as entities.
+- Gotchas: in a local test database, `CREATE EXTENSION pg_trgm` (migration 012) installs into the first test schema that runs, and other schemas then fail on `gin_trgm_ops`. Locally I installed it with `CREATE EXTENSION pg_trgm SCHEMA pg_catalog`. CI may hit the same race.
+- Build progress: stage 1 done. Next: stage 2, item 1 (migration 013).

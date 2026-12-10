@@ -68,10 +68,13 @@ function toAcceptedEntity(row: SqlRow): AcceptedEntity {
 /** Returns the resolved entity (id + its REAL current aliases — this
  * pre-existing entity may already have accumulated some) on success, null
  * when the conflicting entity genuinely doesn't exist (caller 409s). */
-async function resolveConflictedCandidate(sql: Sql, candidate: CandidateSnapshot): Promise<AcceptedEntity | null> {
+async function resolveConflictedCandidate(
+  sql: Sql, candidate: CandidateSnapshot, status: "tracked" | "dismissed",
+): Promise<AcceptedEntity | null> {
   const existing = await sql`SELECT id, aliases FROM entities WHERE canonical_name = ${candidate.displayName}`;
   if (existing.length === 0) return null;
-  await sql`UPDATE entities SET followed = true WHERE id = ${existing[0].id}`;
+  const followed = status === "tracked";
+  await sql`UPDATE entities SET status = ${status}, followed = ${followed} WHERE id = ${existing[0].id}`;
   await deleteCandidate(sql, candidate.nameNorm);
   return toAcceptedEntity(existing[0]);
 }
@@ -92,7 +95,7 @@ export async function acceptCandidate(sql: Sql, candidate: CandidateSnapshot, ty
     await deleteCandidate(sql, candidate.nameNorm);
     return { id: Number(result[0].id), aliases: [] };
   }
-  return resolveConflictedCandidate(sql, candidate);
+  return resolveConflictedCandidate(sql, candidate, "tracked");
 }
 
 // A lookup/write failure here must never surface as a route-level error —
@@ -118,7 +121,7 @@ export async function dismissCandidate(sql: Sql, candidate: CandidateSnapshot): 
     await deleteCandidate(sql, candidate.nameNorm);
     return true;
   }
-  return (await resolveConflictedCandidate(sql, candidate)) !== null;
+  return (await resolveConflictedCandidate(sql, candidate, "dismissed")) !== null;
 }
 
 export const CONFLICT_MESSAGE = "Could not resolve a naming conflict for this candidate — please retry";

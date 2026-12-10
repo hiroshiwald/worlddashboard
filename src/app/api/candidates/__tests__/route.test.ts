@@ -253,6 +253,21 @@ describe("POST /api/candidates", () => {
 
     expect(res.status).toBe(200);
     expect(calls.some((c) => c.query.includes("DELETE FROM entity_candidates"))).toBe(true);
+    const update = calls.find((c) => c.query.includes("UPDATE entities SET status"));
+    expect(update!.values).toEqual(["dismissed", false, "42"]);
+  });
+
+  it("accept on an existing entity sets it tracked and followed", async () => {
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
+      if (call.query.includes("INSERT INTO entities")) return [];
+      if (call.query.includes("SELECT id, aliases FROM entities WHERE canonical_name")) return [{ id: "42" }];
+      return [];
+    });
+    currentSql = sql;
+    await POST(postRequest({ nameNorm: "kestrel basin", action: "accept", type: "region" }));
+    const update = calls.find((c) => c.query.includes("UPDATE entities SET status"));
+    expect(update!.values).toEqual(["tracked", true, "42"]);
   });
 
   it("dismiss 409s only when the conflicting entity genuinely doesn't exist", async () => {

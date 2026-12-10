@@ -168,6 +168,7 @@ describe.skipIf(!TEST_DATABASE_URL)("entity-ingest integration (real Postgres)",
       },
       entities: { autoAccepted: 0 },
       relations: { written: 0 },
+      backfill: { submitted: 0, remaining: 0 },
     });
     expect(after).toEqual(before);
   });
