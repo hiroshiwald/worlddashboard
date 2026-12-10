@@ -563,6 +563,10 @@ video {
   visibility: visible;
 }
 
+.invisible {
+  visibility: hidden;
+}
+
 .fixed {
   position: fixed;
 }
@@ -591,6 +595,10 @@ video {
   bottom: 5rem;
 }
 
+.left-1\/2 {
+  left: 50%;
+}
+
 .left-3 {
   left: 0.75rem;
 }
@@ -611,12 +619,12 @@ video {
   z-index: 30;
 }
 
-.z-40 {
-  z-index: 40;
-}
-
 .z-50 {
   z-index: 50;
+}
+
+.z-\[60\] {
+  z-index: 60;
 }
 
 .-mx-5 {
@@ -788,6 +796,11 @@ video {
 
 .border-collapse {
   border-collapse: collapse;
+}
+
+.-translate-x-1\/2 {
+  --tw-translate-x: -50%;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
 }
 
 .-translate-y-1\/2 {
@@ -1254,6 +1267,11 @@ video {
   --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
 }
 
+.blur {
+  --tw-blur: blur(8px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+
 .filter {
   filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
 }
@@ -1567,7 +1585,7 @@ tr {
 <input data-search type="search" placeholder="Search all names" aria-label="Search all names" class="w-72 px-3 py-2 text-sm border rounded-lg focus:outline-none bg-gray-100 border-gray-200 text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20" />
 </div>
 <p class="mb-3 text-xs text-gray-500">Keys: J and K move. X selects. Enter opens. P priority, W watch, S snooze, I ignore. C combines the selected names. Z undoes. / searches.</p>
-<div data-bulk class="hidden flex items-center gap-3 mb-3 px-4 py-2.5 rounded-xl border bg-white border-gray-100 shadow-sm">
+<div data-bulk class="invisible flex items-center gap-3 mb-3 px-4 py-2.5 rounded-xl border bg-white border-gray-100 shadow-sm">
 <span data-bulk-count class="text-sm font-medium text-gray-700"></span>
 <button data-bulk-combine title="Select 2 or more names to combine" class="text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40">Combine</button>
 <button data-level="priority" title="Top of My list" class="text-xs px-3 py-1.5 rounded-lg font-medium bg-gray-100 hover:bg-gray-200 text-gray-700">Priority</button><button data-level="watch" title="Add to My list" class="text-xs px-3 py-1.5 rounded-lg font-medium bg-gray-100 hover:bg-gray-200 text-gray-700">Watch</button><button data-level="snoozed" title="Hide for 7 days, or until 3 new outlets name it" class="text-xs px-3 py-1.5 rounded-lg font-medium bg-gray-100 hover:bg-gray-200 text-gray-700">Snooze</button><button data-level="ignored" title="Hide for good" class="text-xs px-3 py-1.5 rounded-lg font-medium bg-gray-100 hover:bg-gray-200 text-gray-700">Ignore</button>
@@ -1591,7 +1609,7 @@ tr {
 <div data-dialog-list class="mt-4 space-y-2"></div>
 <div class="mt-5 flex gap-2"><button data-dialog-ok class="px-3 py-2 text-sm font-medium border rounded-lg bg-blue-600 border-blue-600 text-white hover:bg-blue-700">Combine</button><button data-dialog-cancel class="px-3 py-2 text-sm font-medium border rounded-lg bg-white hover:bg-gray-50 border-gray-200 text-gray-700 shadow-sm">Cancel</button></div>
 </div></div>
-<div data-toast class="hidden fixed bottom-20 right-4 z-40 w-full max-w-sm px-4 sm:px-0">
+<div data-toast role="status" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] w-full max-w-sm px-4 sm:px-0">
 <div class="border rounded-xl shadow-lg px-4 py-3 bg-emerald-50 border-emerald-200 text-emerald-800">
 <div class="flex items-start justify-between gap-3"><p data-toast-text class="text-sm"></p>
 <div class="flex items-center gap-2 shrink-0"><button data-toast-undo class="text-xs font-semibold underline hover:no-underline">Undo</button>
@@ -1618,6 +1636,7 @@ const TIE = { m7: 'last', m30: 'm7', outlets: 'm7' };  // the second sort key; t
 const LEVEL_KEYS = { p: 'priority', w: 'watch', s: 'snoozed', i: 'ignored' };
 const root = document.getElementById('root');
 const search = q('[data-search]')[0];
+const COMBINE_TITLE = q('[data-bulk-combine]')[0].title;
 
 let state = {
   rows: Object.fromEntries(DATA.rows.map(r => [r.id,
@@ -1751,7 +1770,7 @@ function suggestLine(id) {
   return line('text-gray-700', `Same as ${esc(ROW[sug.id].name)}? Named together in ${sug.shared} of ${plural(sug.total, 'article')}.`
     + `<button data-merge="${sug.id}" class="${CLS.TEXT_BTN}">Combine</button><button data-reject="${sug.id}" class="${CLS.TEXT_BTN}">No</button>`);
 }
-function snoozeText(s) { return `Snoozed until ${monD(s.until)}, or until 3 new outlets name it.`; }
+function snoozeText(s) { return `Snoozed until ${monD(s.until)}, or until ${RETURN_OUTLETS} new outlets name it.`; }
 function snoozeLine(id) {
   const s = state.rows[id];
   return s.level === 'snoozed' ? line('text-gray-500', esc(snoozeText(s))) : '';
@@ -1846,10 +1865,12 @@ function renderSegments() {
   });
 }
 function renderSelection() {  // the bulk bar and the header checkbox
-  const n = ui.selected.size, ids = visible().map(i => i.id);
-  q('[data-bulk]')[0].classList.toggle('hidden', n === 0);
+  const n = ui.selected.size, ids = visible().map(i => i.id), combineBtn = q('[data-bulk-combine]')[0];
+  q('[data-bulk]')[0].classList.toggle('invisible', n === 0);  // the bar keeps its space, so ticking a row moves no row
   q('[data-bulk-count]')[0].textContent = `${n} selected`;
-  q('[data-bulk-combine]')[0].disabled = n < 2;
+  combineBtn.disabled = n < 2;
+  if (n < 2) combineBtn.title = COMBINE_TITLE;  // the title says why Combine is disabled
+  else combineBtn.removeAttribute('title');
   const on = ids.filter(id => ui.selected.has(id)).length;
   q('[data-all]').forEach(all => {
     all.checked = on > 0 && on === ids.length;
@@ -1917,7 +1938,7 @@ function levelText(ids, level) {
   const it = ids.length === 1 ? 'it' : 'them';
   if (level === 'priority') return `${who}: Priority. In My list.`;
   if (level === 'watch') return `${who}: Watch. In My list.`;
-  if (level === 'snoozed') return `${who}: snoozed until ${monD(NOW + WEEK)}, or until 3 new outlets name ${it}.`;
+  if (level === 'snoozed') return `${who}: snoozed until ${monD(NOW + WEEK)}, or until ${RETURN_OUTLETS} new outlets name ${it}.`;
   return `${who}: ignored. New articles will not bring ${it} back.`;
 }
 function act(ids, level) {  // set the level of each name; the rows move to their views at their sorted places
@@ -2026,6 +2047,7 @@ function openDialog() {
   if (ids.length < 2) return;
   const main = defaultMain(ids);
   ui.dialog = ids;
+  hideToast();  // the toast sits above the scrim; an Undo while the dialog is open would change the names it lists
   q('[data-dialog-title]')[0].textContent = `Combine ${ids.length} names`;
   q('[data-dialog-list]')[0].innerHTML = ids.slice().sort((a, b) => byName(ROW[a].name, ROW[b].name))
     .map(id => `<label class="flex items-center gap-2 text-sm text-gray-900"><input type="radio" name="main" value="${id}"${id === main ? ' checked' : ''}>${esc(ROW[id].name)}</label>`).join('');
@@ -2070,6 +2092,7 @@ function clearSearch() {
   setSearch('');
 }
 function onKey(ev) {  // keys do nothing while focus is in a text field or the dialog
+  if (ev.defaultPrevented) return;  // the dialog or the search box has used the key (Esc that closed the dialog)
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ui.dialog !== null || ev.target.matches('input[type="text"], input[type="search"], select')) return;
   const key = ev.key.toLowerCase();
   let run = null;
@@ -2082,10 +2105,11 @@ function onKey(ev) {  // keys do nothing while focus is in a text field or the d
   ev.preventDefault();
   run();
 }
-function onSearchKey(ev) {  // in the search box only Esc acts: it clears the search
+function onSearchKey(ev) {  // in the search box only Esc acts: it clears the search and leaves the box, so J and K move again
   if (ev.key !== 'Escape') return;
   ev.preventDefault();
   clearSearch();
+  search.blur();
 }
 function onDialogKey(ev) {  // Enter confirms, unless it is on a button; Esc cancels
   if (ev.key === 'Escape') closeDialog();
