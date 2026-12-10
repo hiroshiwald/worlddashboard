@@ -284,8 +284,9 @@ describe("rollupRelations", () => {
 });
 
 describe("rollupCandidate", () => {
-  function sighting(overrides: Partial<{ effectiveAt: Date; sourceName: string; title: string; roleContext: string; coEntities: string[] }>) {
+  function sighting(overrides: Partial<{ effectiveAt: Date; sourceName: string; title: string; roleContext: string; wikiTitle: string; coEntities: string[] }>) {
     return {
+      articleId: 1,
       norm: "kestrel basin",
       display: "Kestrel Basin",
       typeHint: "region" as const,
@@ -350,9 +351,20 @@ describe("rollupCandidate", () => {
     const row = rollupCandidate(
       "kestrel basin",
       [sighting({}), sighting({ sourceName: "Source B" })],
-      { nameNorm: "kestrel basin", displayName: "kestrel basin region", typeHint: "region", firstSeenAt: new Date("2026-07-14T00:00:00Z"), lastSeenAt: new Date("2026-07-14T00:00:00Z"), mentionCount: 1, sourceNames: [], dayCount: 1, sampleTitles: [], contexts: [], coEntities: [] },
+      { nameNorm: "kestrel basin", displayName: "kestrel basin region", typeHint: "region", firstSeenAt: new Date("2026-07-14T00:00:00Z"), lastSeenAt: new Date("2026-07-14T00:00:00Z"), mentionCount: 1, sourceNames: [], dayCount: 1, sampleTitles: [], contexts: [], coEntities: [], wikiTitle: null },
     );
     expect(row.displayName).toBe("kestrel basin region");
+  });
+
+  it("takes the newest LLM Wikipedia title for a new row, and keeps a stored one", () => {
+    const fresh = rollupCandidate("kestrel basin", [
+      sighting({ wikiTitle: "Kestrel Basin (old)", effectiveAt: new Date("2026-07-15T08:00:00Z") }),
+      sighting({ wikiTitle: "Kestrel Basin", effectiveAt: new Date("2026-07-15T09:00:00Z") }),
+      sighting({ effectiveAt: new Date("2026-07-15T10:00:00Z") }),
+    ], undefined);
+    expect(fresh.wikiTitle).toBe("Kestrel Basin");
+    expect(rollupCandidate("kestrel basin", [sighting({ wikiTitle: "Other" })], fresh).wikiTitle).toBe("Kestrel Basin");
+    expect(rollupCandidate("kestrel basin", [sighting({})], undefined).wikiTitle).toBeNull();
   });
 });
 

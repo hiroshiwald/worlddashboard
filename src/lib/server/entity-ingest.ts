@@ -15,6 +15,7 @@ import {
   BatchResults,
 } from "./llm-extract";
 import { getSettings } from "./settings";
+import { levelColumns } from "./names";
 import { OTHER_TOPIC } from "../topic-membership";
 import { BACKFILL_FROM, BACKFILL_TO, BACKFILL_MAX_PER_RUN, selectBackfillRows, countBackfillRemaining, markBackfillAttempted } from "./backfill";
 
@@ -238,8 +239,9 @@ interface PendingNewEntity {
 }
 
 interface CandidateSighting {
-  /** Source article; used only to drop reprocessed backfill articles' sightings. */
-  articleId?: number;
+  /** Source article: one candidate_articles link each, and the key that
+   * drops reprocessed backfill articles' sightings. */
+  articleId: number;
   norm: string;
   display: string;
   typeHint: TypeHint;
@@ -248,6 +250,8 @@ interface CandidateSighting {
   title: string;
   /** From the LLM layer's role/context phrase, when present. */
   roleContext?: string;
+  /** The LLM layer's English Wikipedia title, when present. */
+  wikiTitle?: string;
   /** Canonical names of tracked entities resolved in the SAME article as
    * this sighting — filled in by processArticle once every candidate in
    * the article has been classified. */
@@ -306,6 +310,7 @@ function classifyCandidate(
       sourceName: article.sourceName,
       title: article.title,
       roleContext: candidate.roleContext,
+      wikiTitle: candidate.wiki,
       coEntities: [],
     },
   };
@@ -732,7 +737,7 @@ async function upsertNewEntities(
 
   const result = await sql`
     INSERT INTO entities (canonical_name, type, status, first_seen_at, last_seen_at)
-    SELECT name, type, 'tracked', first_seen, last_seen FROM UNNEST(
+    SELECT name, type, ${levelColumns(null, null).status}::text, first_seen, last_seen FROM UNNEST(
       ${rows.map((r) => r.canonicalName)}::text[],
       ${rows.map((r) => r.type)}::text[],
       ${rows.map((r) => r.firstSeenAt)}::timestamptz[],
@@ -1150,6 +1155,7 @@ interface CandidateRow {
   sampleTitles: string[];
   contexts: string[];
   coEntities: string[];
+  wikiTitle: string | null;
 }
 
 function parseCandidateRow(row: SqlRow): CandidateRow {
@@ -1165,13 +1171,14 @@ function parseCandidateRow(row: SqlRow): CandidateRow {
     sampleTitles: toStringArray(row.sample_titles),
     contexts: toStringArray(row.contexts),
     coEntities: toStringArray(row.co_entities),
+    wikiTitle: typeof row.wiki_title === "string" ? row.wiki_title : null,
   };
 }
 
 async function loadExistingCandidates(sql: Sql, norms: string[]): Promise<Map<string, CandidateRow>> {
   const rows = await sql`
     SELECT name_norm, display_name, type_hint, first_seen_at, last_seen_at,
-           mention_count, source_names, day_count, sample_titles, contexts, co_entities
+           mention_count, source_names, day_count, sample_titles, contexts, co_entities, wiki_title
     FROM entity_candidates
     WHERE name_norm = ANY(${norms}::text[])
   `;
@@ -1208,6 +1215,14 @@ function computeDayCount(sortedSightings: CandidateSighting[], existing: Candida
   return dayCount;
 }
 
+// A stored title wins: the candidate fame check may have corrected it.
+function pickWikiTitle(existing: CandidateRow | undefined, sorted: CandidateSighting[]): string | null {
+  if (existing?.wikiTitle) return existing.wikiTitle;
+  const withWiki = sorted.filter((s) => s.wikiTitle);
+  if (withWiki.length === 0) return null;
+  return withWiki[withWiki.length - 1].wikiTitle ?? null;
+}
+
 function pickDisplay(existing: CandidateRow | undefined, sorted: CandidateSighting[]): { display: string; typeHint: TypeHint } {
   if (existing) return { display: existing.displayName, typeHint: existing.typeHint };
   let best = sorted[0];
@@ -1240,6 +1255,7 @@ export function rollupCandidate(
       ...sorted.map((s) => s.roleContext).filter((r): r is string => Boolean(r)),
     ])).slice(0, MAX_CONTEXTS),
     coEntities: Array.from(new Set([...(existing?.coEntities ?? []), ...sorted.flatMap((s) => s.coEntities)])).slice(0, MAX_CO_ENTITIES),
+    wikiTitle: pickWikiTitle(existing, sorted),
   };
 }
 
@@ -1260,20 +1276,21 @@ async function upsertCandidates(sql: Sql, rows: CandidateRow[]): Promise<void> {
     sample_titles: r.sampleTitles,
     contexts: r.contexts,
     co_entities: r.coEntities,
+    wiki_title: r.wikiTitle,
   }));
 
   await sql`
     INSERT INTO entity_candidates (
       name_norm, display_name, type_hint, first_seen_at, last_seen_at,
-      mention_count, source_names, day_count, sample_titles, contexts, co_entities
+      mention_count, source_names, day_count, sample_titles, contexts, co_entities, wiki_title
     )
     SELECT name_norm, display_name, type_hint, first_seen_at, last_seen_at,
-           mention_count, source_names, day_count, sample_titles, contexts, co_entities
+           mention_count, source_names, day_count, sample_titles, contexts, co_entities, wiki_title
     FROM jsonb_to_recordset(${JSON.stringify(payload)}::jsonb) AS t(
       name_norm text, display_name text, type_hint text,
       first_seen_at timestamptz, last_seen_at timestamptz,
       mention_count int, source_names text[], day_count int, sample_titles text[],
-      contexts text[], co_entities text[]
+      contexts text[], co_entities text[], wiki_title text
     )
     ON CONFLICT (name_norm) DO UPDATE SET
       display_name = EXCLUDED.display_name,
@@ -1284,7 +1301,19 @@ async function upsertCandidates(sql: Sql, rows: CandidateRow[]): Promise<void> {
       day_count = EXCLUDED.day_count,
       sample_titles = EXCLUDED.sample_titles,
       contexts = EXCLUDED.contexts,
-      co_entities = EXCLUDED.co_entities
+      co_entities = EXCLUDED.co_entities,
+      wiki_title = EXCLUDED.wiki_title
+  `;
+}
+
+// One link per sighting. Runs after upsertCandidates, because each link
+// references its candidate row.
+async function insertCandidateArticles(sql: Sql, sightings: CandidateSighting[]): Promise<void> {
+  if (sightings.length === 0) return;
+  await sql`
+    INSERT INTO candidate_articles (name_norm, article_id)
+    SELECT * FROM UNNEST(${sightings.map((s) => s.norm)}::text[], ${sightings.map((s) => s.articleId)}::bigint[])
+    ON CONFLICT DO NOTHING
   `;
 }
 
@@ -1294,6 +1323,7 @@ async function persistCandidates(sql: Sql, sightings: CandidateSighting[]): Prom
   const existing = await loadExistingCandidates(sql, Array.from(grouped.keys()));
   const rows = Array.from(grouped.entries()).map(([norm, group]) => rollupCandidate(norm, group, existing.get(norm)));
   await upsertCandidates(sql, rows);
+  await insertCandidateArticles(sql, sightings);
   return rows.length;
 }
 
@@ -1345,7 +1375,7 @@ export async function processNewArticles(sql: Sql): Promise<EntityIngestStats> {
   const registry = await loadEntityRegistry(sql);
   const classified = classifyAll(heads, candidatesByArticle, registry);
   const reprocessedIds = new Set(heads.filter((h) => h.alreadyProcessed).map((h) => h.id));
-  const sightings = classified.candidateSightings.filter((s) => s.articleId === undefined || !reprocessedIds.has(s.articleId));
+  const sightings = classified.candidateSightings.filter((s) => !reprocessedIds.has(s.articleId));
 
   const insertedEntities = await upsertNewEntities(sql, classified.newEntities);
   const newEntityMentions = resolveNewEntityMentions(classified.newEntities, insertedEntities);

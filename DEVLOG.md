@@ -255,3 +255,9 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What it affected: POST /api/candidates and the bulk route for names that exist as entities.
 - Gotchas: in a local test database, `CREATE EXTENSION pg_trgm` (migration 012) installs into the first test schema that runs, and other schemas then fail on `gin_trgm_ops`. Locally I installed it with `CREATE EXTENSION pg_trgm SCHEMA pg_catalog`. CI may hit the same race.
 - Build progress: stage 1 done. Next: stage 2, item 1 (migration 013).
+
+## 2026-12-10 Entities build, stage 2: schema and base code
+- What changed: added `migrations/013_entity_decisions.sql` (levels, merge columns, `merged_links`, the event type, candidate fame columns, `candidate_articles`, the 2.4 data fixes), `src/lib/server/names.ts` (`levelColumns`, `setLevel`), the event type in every type list, the candidate `wiki_title` fill, and one `candidate_articles` link per sighting. The ingest insert of a new entity takes its status from `levelColumns`.
+- What it affected: ingest writes `entity_candidates.wiki_title` and `candidate_articles` once migration 013 is applied. Nothing else changes until stage 3.
+- Gotchas: the test helper `freshSchema` and `applyMigrations` now take a filename filter, so a test can seed rows before migration 013 runs. Twelve test titles that share their first six sorted words share one title signature and fold into one cluster, so the 12-outlet test uses short titles. A stored candidate `wiki_title` wins over a new LLM title, because the candidate fame check may correct it. `merged_into` uses ON DELETE SET NULL.
+- Build progress: stage 2 done. Next: stage 3 (spec 3.1, 3.4, 3.8, 4.3, 4.4).

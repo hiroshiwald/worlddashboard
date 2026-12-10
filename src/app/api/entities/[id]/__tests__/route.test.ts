@@ -372,6 +372,14 @@ describe("PATCH /api/entities/[id]", () => {
     expect(call.values.filter((v) => v === null).length).toBeGreaterThanOrEqual(3);
   });
 
+  it("accepts the event type", async () => {
+    const { sql, calls } = makeMockSql(() => [entityRow({ type: "event" })]);
+    currentSql = sql;
+    const res = await PATCH(patchRequest({ type: "event" }), { params: { id: "1" } });
+    expect(res.status).toBe(200);
+    expect(calls[0].values).toContain("event");
+  });
+
   it("status round-trips both ways: tracked -> dismissed", async () => {
     currentSql = makeMockSql(() => [entityRow({ status: "dismissed" })]).sql;
     const res = await PATCH(patchRequest({ status: "dismissed" }), { params: { id: "1" } });

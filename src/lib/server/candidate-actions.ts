@@ -12,7 +12,7 @@ export const MAX_STRING_LEN = 200;
 export const TYPES = new Set([
   "person", "company", "organization", "government_body", "armed_group",
   "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "other",
+  "financial_asset", "disease", "infrastructure", "event", "other",
 ]);
 
 export function isBoundedNonEmpty(value: unknown): value is string {

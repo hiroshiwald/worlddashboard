@@ -34,7 +34,7 @@ const BATCH_OUTPUT_USD_PER_MTOK = 2.5;
 const ENTITY_TYPES = [
   "person", "company", "organization", "government_body", "armed_group",
   "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "other",
+  "financial_asset", "disease", "infrastructure", "event", "other",
 ] as const;
 
 const RELATION_TYPES = [
@@ -482,6 +482,7 @@ const TYPE_MAP: Record<RawEntityType, TypeHint> = {
   financial_asset: "financial_asset",
   disease: "disease",
   infrastructure: "infrastructure",
+  event: "event",
   other: "other",
   place: "region", // legacy fallback only — see RawEntityType above
 };

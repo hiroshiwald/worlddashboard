@@ -78,7 +78,7 @@ export const DEFAULT_ENTITY_SORT: EntitySort = "growth";
 export const ENTITY_TYPES = [
   "person", "company", "organization", "government_body", "armed_group",
   "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "other",
+  "financial_asset", "disease", "infrastructure", "event", "other",
 ];
 
 export interface EntityPatch {

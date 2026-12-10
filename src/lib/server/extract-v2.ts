@@ -5,7 +5,7 @@ import { matchDictionaryEntries, isDictionaryTerm } from "../entity-extractor";
 export type TypeHint =
   | "person" | "company" | "organization" | "government_body" | "armed_group"
   | "political_party" | "country" | "region" | "city" | "product" | "technology"
-  | "financial_asset" | "disease" | "infrastructure" | "other";
+  | "financial_asset" | "disease" | "infrastructure" | "event" | "other";
 export type CandidateLayer = "dictionary" | "llm" | "compromise" | "acronym" | "person-regex" | "product-pattern";
 /** LLM's judgment of how widely known an entity is to a general news
  * reader — a 'famous' candidate skips the review queue (see

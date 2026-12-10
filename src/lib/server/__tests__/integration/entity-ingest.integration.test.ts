@@ -147,6 +147,23 @@ describe.skipIf(!TEST_DATABASE_URL)("entity-ingest integration (real Postgres)",
     expect(new Set(jonas.source_names as string[])).toEqual(new Set(["Source A", "Source C", "Source D"]));
   });
 
+  it("writes one candidate_articles link per sighting: 12 outlets give 12 links", async () => {
+    const topics = ["fraud", "trade", "mining", "shipping", "banking", "steel", "grain", "oil", "rail", "ports", "chips", "water"];
+    const items = topics.map((topic, i) => makeItem({
+      title: `Jonas Kestrel and ${topic}`,
+      sourceName: `Outlet ${i}`, link: `https://outlet-${i}.example.com/${topic}`,
+      published: `2026-07-${String(10 + (i % 3)).padStart(2, "0")}T0${i % 10}:00:00.000Z`,
+    }));
+    await persistArticles(sql!, items);
+    await processNewArticles(sql!);
+
+    const links = await sql!`SELECT name_norm, article_id FROM candidate_articles`;
+    expect(links).toHaveLength(12);
+    expect(new Set(links.map((l) => l.name_norm))).toEqual(new Set(["jonas kestrel"]));
+    await processNewArticles(sql!);
+    expect(await sql!`SELECT name_norm FROM candidate_articles`).toHaveLength(12);
+  });
+
   it("is idempotent: a second run processes zero articles and changes no counts anywhere", async () => {
     await seedArticles();
     const first = await processNewArticles(sql!);

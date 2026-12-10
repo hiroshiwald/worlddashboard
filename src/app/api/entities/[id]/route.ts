@@ -183,7 +183,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 const VALID_TYPES = new Set([
   "person", "company", "organization", "government_body", "armed_group",
   "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "other",
+  "financial_asset", "disease", "infrastructure", "event", "other",
 ]);
 const VALID_STATUSES = new Set(["tracked", "dismissed"]);
 const VALID_FAME = new Set(["unknown", "not_famous", "famous"]);

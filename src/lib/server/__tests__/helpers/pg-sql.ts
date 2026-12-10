@@ -32,9 +32,10 @@ function splitStatements(sqlText: string): string[] {
 }
 
 /** Applies migrations/*.sql, in filename order, against a real Postgres —
- * exercising the actual migration files rather than a hand-copied schema. */
-export async function applyMigrations(pool: Pool): Promise<void> {
-  const filenames = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
+ * exercising the actual migration files rather than a hand-copied schema.
+ * `include` limits the files, so a test can seed data between migrations. */
+export async function applyMigrations(pool: Pool, include: (filename: string) => boolean = () => true): Promise<void> {
+  const filenames = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql") && include(f)).sort();
   for (const filename of filenames) {
     const sqlText = await readFile(path.join(MIGRATIONS_DIR, filename), "utf8");
     for (const statement of splitStatements(sqlText)) {
@@ -49,11 +50,13 @@ export async function applyMigrations(pool: Pool): Promise<void> {
  * (via Pool's `options: "-c search_path=<name>"`) — vitest runs test files
  * concurrently against the one shared TEST_DATABASE_URL, so two files
  * sharing a schema would race each other's DROP/CREATE mid-test. */
-export async function freshSchema(pool: Pool, schema: string): Promise<void> {
+export async function freshSchema(
+  pool: Pool, schema: string, include: (filename: string) => boolean = () => true,
+): Promise<void> {
   if (!/^[a-z][a-z0-9_]*$/.test(schema)) {
     throw new Error(`freshSchema: invalid schema name "${schema}"`);
   }
   await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
   await pool.query(`CREATE SCHEMA "${schema}"`);
-  await applyMigrations(pool);
+  await applyMigrations(pool, include);
 }
