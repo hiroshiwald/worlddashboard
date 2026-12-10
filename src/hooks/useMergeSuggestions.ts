@@ -12,12 +12,23 @@ function isStoredAlias(value: unknown): boolean {
   return typeof a.name === "string" && typeof a.of === "string";
 }
 
+// An id is a string of digits: the screen sends Number(id) in its requests.
+function isName(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const m = value as Record<string, unknown>;
+  return typeof m.id === "string" && /^\d+$/.test(m.id) && typeof m.name === "string" && Number.isFinite(m.mentions14d);
+}
+
+// A group has its main name and at least one other name.
+function hasNames(g: Partial<MergeGroupData>): boolean {
+  return isName(g.canonical) && Array.isArray(g.members) && g.members.length >= 2 && g.members.every(isName);
+}
+
 function isGroup(value: unknown): value is MergeGroupData {
   if (typeof value !== "object" || value === null) return false;
   const g = value as Partial<MergeGroupData>;
   return (
-    typeof g.canonical?.name === "string" &&
-    Array.isArray(g.members) &&
+    hasNames(g) &&
     typeof g.reason === "string" &&
     REASONS.has(g.reason) &&
     (g.wikiTitle === null || typeof g.wikiTitle === "string") &&
@@ -51,7 +62,10 @@ export function useMergeSuggestions(enabled: boolean, version: number): MergeSug
   const [state, setState] = useState<MergeSuggestionsState>(IDLE);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setState(IDLE);
+      return;
+    }
     let cancelled = false;
     async function load() {
       setState((prev) => ({ ...prev, loading: true, error: null }));

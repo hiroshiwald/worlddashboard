@@ -44,13 +44,35 @@ describe("screenReducer", () => {
 
   it("gives the cursor to the row that takes the place of a row that left", () => {
     let s = screenReducer({ ...INITIAL, cursor: "b" }, { type: "keep", keys: ["a", "b", "c"] });
-    expect(s.cursorIndex).toBe(1);
     s = screenReducer(s, { type: "keep", keys: ["a", "c"] });
     expect(s.cursor).toBe("c");
     s = screenReducer(s, { type: "keep", keys: [] });
     expect(s.cursor).toBeNull();
-    const same = { ...INITIAL, cursor: "a" };
-    expect(screenReducer(same, { type: "keep", keys: ["a"] })).toBe(same);
+  });
+
+  it("finds the place of a row the cursor reached with J, a click or the panel", () => {
+    const keys = ["a", "b", "c", "d", "e"];
+    let s = screenReducer(INITIAL, { type: "keep", keys });
+    for (let i = 0; i < 4; i++) s = screenReducer(s, { type: "move", keys, step: 1 });
+    expect(s.cursor).toBe("d");
+    expect(screenReducer(s, { type: "keep", keys: ["a", "b", "c", "e"] }).cursor).toBe("e");
+    s = screenReducer(s, { type: "cursor", key: "b" });
+    expect(screenReducer(s, { type: "keep", keys: ["a", "c", "d", "e"] }).cursor).toBe("c");
+    s = screenReducer(s, { type: "panel", item: { ...item(3), key: "c" } });
+    expect(screenReducer(s, { type: "keep", keys: ["a", "b", "d", "e"] }).cursor).toBe("d");
+  });
+
+  it("after an Undo, puts the cursor on the restored row when it shows again, else leaves it", () => {
+    let s = screenReducer({ ...INITIAL, cursor: "c" }, { type: "keep", keys: ["a", "c"] });
+    s = screenReducer(s, { type: "undone", key: "b" });
+    expect(s.cursor).toBe("c");
+    const back = screenReducer(s, { type: "keep", keys: ["a", "b", "c"] });
+    expect(back.cursor).toBe("b");
+    expect(screenReducer(back, { type: "keep", keys: ["a", "c"] }).cursor).toBe("c");
+    const elsewhere = screenReducer(s, { type: "keep", keys: ["a", "c", "d"] });
+    expect(elsewhere.cursor).toBe("c");
+    expect(screenReducer(elsewhere, { type: "keep", keys: ["a", "b", "c", "d"] }).cursor).toBe("c");
+    expect(screenReducer(s, { type: "view", view: "mylist" }).undone).toBeNull();
   });
 
   it("puts the cursor on the name of an opened panel", () => {

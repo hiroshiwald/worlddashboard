@@ -25,7 +25,7 @@ describe("reviewRows", () => {
       .toEqual([[10, "Michael Jordan's", 11]]);
   });
 
-  it("skips the same type, the entity itself, and a pair already listed", () => {
+  it("skips the same type and the entity itself, and lists each alias of a pair", () => {
     const entities = [
       ent(1, "Acme", "company", ["Acme Corp"]),
       ent(2, "Acme Corp", "company"),
@@ -33,8 +33,8 @@ describe("reviewRows", () => {
       ent(4, "Lima Group", "company", ["Lima"]),
     ];
     const { rows } = reviewRows(entities);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ main: { id: 3 }, alias: "Lima Group", member: { id: 4 } });
+    expect(rows.map((r: { main: { id: number }; alias: string; member: { id: number } }) => [r.main.id, r.alias, r.member.id]))
+      .toEqual([[3, "Lima Group", 4], [4, "Lima", 3]]);
   });
 
   it("puts Federal Reserve with Fed and European Union with EU first, whatever their types", () => {
@@ -52,6 +52,17 @@ describe("reviewRows", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("lists the fixed pair once when the scan finds the same alias, and every entity with the name", () => {
+    const entities = [
+      ent(5, "Federal Reserve", "organization", ["Fed"]),
+      ent(6, "Fed", "organization"),
+      ent(7, "FED", "person"),
+    ];
+    const { rows } = reviewRows(entities);
+    expect(rows.map((r: { main: { id: number }; alias: string; member: { id: number } }) => [r.main.id, r.alias, r.member.id]))
+      .toEqual([[5, "Fed", 6], [5, "Fed", 7]]);
+  });
+
   it("warns and skips a fixed pair when an entity is missing", () => {
     const { rows, warnings } = reviewRows([ent(8, "Federal Reserve", "organization")]);
     expect(rows).toEqual([]);
@@ -63,13 +74,15 @@ describe("reviewRows", () => {
 });
 
 describe("toCsv", () => {
-  it("quotes every field, doubles quotes, and defuses spreadsheet formulas", () => {
+  it("starts with a byte order mark for Excel, quotes every field, doubles quotes, and defuses formulas", () => {
     const row = {
       main: { id: 1, canonicalName: 'Say "Hi", Inc', type: "company", status: "tracked", aliases: [] },
       alias: "=SUM(A1)",
       member: { id: 2, canonicalName: "Hi", type: "person", status: "dismissed", aliases: [] },
     };
-    expect(toCsv([row]).split("\r\n")).toEqual([
+    const csv = toCsv([row]);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv.slice(1).split("\r\n")).toEqual([
       '"decision","main_id","main_name","main_type","main_status","alias","member_id","member_name","member_type","member_status"',
       '"","1","Say ""Hi"", Inc","company","tracked","\'=SUM(A1)","2","Hi","person","dismissed"',
       "",

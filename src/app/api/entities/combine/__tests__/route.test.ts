@@ -52,10 +52,10 @@ describe("POST /api/entities/combine", () => {
   });
 
   it("combines and returns ok", async () => {
-    combineEntities.mockResolvedValue({ ok: true });
+    combineEntities.mockResolvedValue({ ok: true, previousLevel: null, level: "watch" });
     const res = await POST(post({ mainId: 1, memberIds: [2, 3] }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, previousLevel: null, level: "watch" });
     expect(combineEntities).toHaveBeenCalledWith("sql", 1, [2, 3], expect.any(Date));
   });
 

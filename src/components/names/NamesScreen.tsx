@@ -7,14 +7,14 @@ import { useIsAdmin } from "@/components/AdminContext";
 import { useMergeSuggestions } from "@/hooks/useMergeSuggestions";
 import { useNameActions, useNameLists, useNameSearch } from "@/hooks/useNames";
 import { nameStyles, type NameStyles } from "./styles";
-import { countsOf, freshItem, groupKey, type Choice, type Item } from "./name-items";
+import { countsOf, freshItem, groupKey, listedItem, type Choice, type Item } from "./name-items";
 import { INITIAL, screenReducer, visibleOf, type ScreenAction, type ScreenState, type Visible } from "./name-screen-state";
 import {
   combineAction, groupApartAction, groupCombineAction, levelAction, noAction, separateAction, suggestedAction, type Action,
 } from "./name-commands";
-import { keyCommand, type KeyCommand } from "./name-keys";
+import { isTextEntry, keyCommand, skipKey, type KeyCommand } from "./name-keys";
 import type { DialogState } from "./CombineDialog";
-import type { AlsoCalled, Level } from "./types";
+import { nameKey, type AlsoCalled, type Level } from "./types";
 import { GroupDialog, NamesDialog } from "./CombineDialog";
 import NamePanel, { type PanelHandlers } from "./NamePanel";
 import { NameToast } from "./NameParts";
@@ -52,30 +52,65 @@ const CLEAR: ScreenAction = { type: "clear" };
 const NO_PANEL: ScreenAction = { type: "panel", item: null };
 const NO_DIALOG: ScreenAction = { type: "dialog", dialog: null };
 
+// A No on a candidate makes it an entity with a new key, so the panel and
+// the selection would hold a name that no longer exists.
+function afterNo(item: Item): ScreenAction[] {
+  if (item.target.id === null) return [CLEAR, NO_PANEL];
+  return [];
+}
+
+// The key of the main name on an item's "Same as" line; the item's own key when it has none.
+function sameAsKey(item: Item): string {
+  const sameAs = item.row?.sameAs ?? null;
+  if (sameAs === null) return item.key;
+  return nameKey(sameAs);
+}
+
+const ONE_NAME = (id: number) => nameKey({ id, nameNorm: null });
+
+function firstKey(items: Item[]): string {
+  if (items.length === 0) return "";
+  return items[0].key;
+}
+
+// The Combine dialog ranks names by their 30-day count (spec 5.11), which a
+// name selected from search carries only in its list row.
+function withListedItems(dialog: DialogState, data: NamesData): DialogState {
+  if (dialog.kind !== "names") return dialog;
+  return { kind: "names", items: dialog.items.map((i) => listedItem(i, data.lists.lists)) };
+}
+
 function makeCommands(data: NamesData, dispatch: Dispatch<ScreenAction>): Commands {
-  function act(action: Action | null, after: ScreenAction[]) {
-    if (action === null || data.actions.busy) return;
-    for (const a of after) dispatch(a);
-    // Detached on purpose: run() catches every error and shows it in ErrorToast.
-    void data.actions.run(action.steps, action.text);
+  /** `key`: the row the cursor goes back to after an Undo (mockup save(ids)). */
+  function act(action: Action | null, after: ScreenAction[], key: string) {
+    if (action === null) return;
+    if (!data.actions.busy) for (const a of after) dispatch(a);
+    // Detached on purpose: run() catches every error and shows it in ErrorToast,
+    // and refuses with a message while another action runs.
+    void data.actions.run(action.steps, action.text, key);
   }
   return {
-    level: (items, level) => act(levelAction(items, level, new Date()), [CLEAR, NO_PANEL]),
-    combineNames: (main, others) => act(combineAction(main, others), [CLEAR, NO_DIALOG, NO_PANEL, { type: "cursor", key: main.key }]),
-    combineSuggested: (item) => act(suggestedAction(item), [NO_PANEL]),
-    no: (item) => act(noAction(item), []),
-    separate: (member, mainId) => act(separateAction(member, mainId), []),
-    combineGroups: (groups, choice) => act(groupCombineAction(groups, choice), [CLEAR, NO_DIALOG]),
-    apartGroups: (groups) => act(groupApartAction(groups), [CLEAR, NO_DIALOG]),
+    level: (items, level) => act(levelAction(items, level, new Date()), [CLEAR, NO_PANEL], firstKey(items)),
+    combineNames: (main, others) => act(combineAction(main, others), [CLEAR, NO_DIALOG, NO_PANEL, { type: "cursor", key: main.key }], main.key),
+    combineSuggested: (item) => {
+      const main = sameAsKey(item);
+      act(suggestedAction(item), [CLEAR, NO_PANEL, { type: "cursor", key: main }], main);
+    },
+    no: (item) => act(noAction(item), afterNo(item), item.key),
+    separate: (member, mainId) => act(separateAction(member, mainId), [], ONE_NAME(member.id)),
+    combineGroups: (groups, choice) => act(groupCombineAction(groups, choice), [CLEAR, NO_DIALOG], groupKey(groups[0])),
+    apartGroups: (groups) => act(groupApartAction(groups), [CLEAR, NO_DIALOG], groupKey(groups[0])),
     // The toast sits above the scrim; an Undo while the dialog is open would change the names it lists.
     openDialog: (dialog) => {
       data.actions.dismissToast();
-      dispatch({ type: "dialog", dialog });
+      dispatch({ type: "dialog", dialog: withListedItems(dialog, data) });
     },
     undo: () => {
       dispatch(CLEAR);
-      // Detached on purpose: undo() catches every error and shows it in ErrorToast.
-      void data.actions.undo();
+      // Detached on purpose: undo() catches every error, shows it in ErrorToast and resolves to null.
+      void data.actions.undo().then((key) => {
+        if (key !== null) dispatch({ type: "undone", key });
+      });
     },
   };
 }
@@ -91,8 +126,8 @@ export interface ScreenContext {
 }
 
 /** The panel's name, else the selected names, else the focused row. */
-function levelTargets({ state, visible }: ScreenContext): Item[] {
-  if (state.panel !== null) return [state.panel];
+function levelTargets({ state, visible, data }: ScreenContext): Item[] {
+  if (state.panel !== null) return [freshItem(state.panel, data.lists.lists, data.found.matches)];
   if (state.selected.size > 0) return [...state.selected.values()];
   return visible.items.filter((i) => i.key === state.cursor);
 }
@@ -155,13 +190,6 @@ function keyHandlers(ctx: ScreenContext): Record<KeyCommand, () => void> {
   };
 }
 
-/** Keys do nothing with a modifier, in a text field, or while a dialog is open. */
-function skipKey(ev: KeyboardEvent, dialogOpen: boolean): boolean {
-  if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || dialogOpen) return true;
-  if (!(ev.target instanceof Element)) return false;
-  return ev.target.matches('input[type="text"], input[type="search"], select, textarea');
-}
-
 function onScreenKey(ev: KeyboardEvent, ctx: ScreenContext): void {
   if (skipKey(ev, ctx.state.dialog !== null)) return;
   const key = ev.key.toLowerCase();
@@ -196,7 +224,7 @@ function useCursor(ctx: ScreenContext): void {
   }, [sig, dispatch]);
   useEffect(() => {
     if (!active || state.cursor === null) return;
-    if (document.activeElement instanceof HTMLInputElement && document.activeElement.type === "search") return;
+    if (isTextEntry(document.activeElement)) return;
     document.querySelector<HTMLElement>(`tr[data-key="${CSS.escape(state.cursor)}"]`)?.focus();
   }, [state.cursor, active, sig]);
 }
@@ -240,12 +268,16 @@ export default function NamesScreen({ dark, tracked }: { dark: boolean; tracked:
   };
   useCursor(ctx);
   useDocumentKeys((ev) => onScreenKey(ev, ctx));
+  // After a logout, Duplicates is gone (spec 5.3).
+  useEffect(() => {
+    if (!admin && state.view === "duplicates") dispatch({ type: "view", view: "review" });
+  }, [admin, state.view]);
   const { actions } = data;
   return (
     <>
       <ErrorToast messages={actions.errors} dark={dark} onDismiss={actions.dismissErrors} />
       {actions.toast !== null && (
-        <NameToast text={actions.toast} canUndo={actions.canUndo} s={s} onUndo={ctx.commands.undo} onDismiss={actions.dismissToast} />
+        <NameToast text={actions.toast} canUndo={admin && actions.canUndo} s={s} onUndo={ctx.commands.undo} onDismiss={actions.dismissToast} />
       )}
       <NamesHeader ctx={ctx} s={s} counts={countsOf(data.lists.lists, data.merges.groups.length)} />
       <NamesContent ctx={ctx} s={s} tracked={tracked} />

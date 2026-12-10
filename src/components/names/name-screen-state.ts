@@ -16,8 +16,10 @@ export interface ScreenState {
   /** Selected duplicate groups, by groupKey. */
   groups: ReadonlySet<string>;
   cursor: string | null;
-  /** Where the cursor was, so the row that takes its place gets it. */
-  cursorIndex: number;
+  /** The row keys at the last `keep`, so the row that takes the cursor's place gets it. */
+  rows: readonly string[];
+  /** The row of the last Undo: the next rows give it the cursor if it shows (mockup undo()). */
+  undone: string | null;
   panel: Item | null;
   dialog: DialogState | null;
 }
@@ -34,12 +36,13 @@ export type ScreenAction =
   | { type: "cursor"; key: string | null }
   | { type: "move"; keys: string[]; step: number }
   | { type: "keep"; keys: string[] }
+  | { type: "undone"; key: string }
   | { type: "panel"; item: Item | null }
   | { type: "dialog"; dialog: DialogState | null };
 
 export const INITIAL: ScreenState = {
   view: "review", search: "", sort: { key: "m7", desc: true }, selected: new Map(), groups: new Set(),
-  cursor: null, cursorIndex: 0, panel: null, dialog: null,
+  cursor: null, rows: [], undone: null, panel: null, dialog: null,
 };
 
 function selectItems(state: ScreenState, items: Item[], on: boolean): ScreenState {
@@ -63,7 +66,7 @@ function selectGroups(state: ScreenState, keys: string[], on: boolean): ScreenSt
 function search(state: ScreenState, text: string): ScreenState {
   let groups = state.groups;
   if (state.view === "duplicates") groups = new Set();
-  return { ...state, search: text, cursor: null, groups };
+  return { ...state, search: text, cursor: null, undone: null, groups };
 }
 
 /** The active column reverses; another column starts largest first. */
@@ -80,14 +83,15 @@ function move(state: ScreenState, keys: string[], step: number): ScreenState {
   return { ...state, cursor: keys[Math.min(keys.length - 1, Math.max(0, at + step))] };
 }
 
-/** After the rows change: the cursor keeps its row, or goes to the row at its place. */
-function keep(state: ScreenState, keys: string[]): ScreenState {
-  if (state.cursor === null) return state;
-  const at = keys.indexOf(state.cursor);
-  if (at === state.cursorIndex) return state;
-  if (at !== -1) return { ...state, cursorIndex: at };
+/** After the rows change: the cursor keeps its row, or goes to the row that
+ * takes its place (mockup replaceCursor). */
+function keep(prev: ScreenState, keys: string[]): ScreenState {
+  const state = { ...prev, rows: keys, undone: null };
+  if (prev.undone !== null && keys.includes(prev.undone)) return { ...state, cursor: prev.undone };
+  if (prev.cursor === null || keys.includes(prev.cursor)) return state;
   if (keys.length === 0) return { ...state, cursor: null };
-  return { ...state, cursor: keys[Math.min(state.cursorIndex, keys.length - 1)] };
+  const at = Math.max(0, prev.rows.indexOf(prev.cursor));
+  return { ...state, cursor: keys[Math.min(at, keys.length - 1)] };
 }
 
 function openPanel(state: ScreenState, item: Item | null): ScreenState {
@@ -98,7 +102,7 @@ function openPanel(state: ScreenState, item: Item | null): ScreenState {
 export function screenReducer(state: ScreenState, action: ScreenAction): ScreenState {
   switch (action.type) {
     case "view":
-      return { ...state, view: action.view, search: "", cursor: null, selected: new Map(), groups: new Set(), panel: null };
+      return { ...state, view: action.view, search: "", cursor: null, undone: null, selected: new Map(), groups: new Set(), panel: null };
     case "search": return search(state, action.text);
     case "sort": return sortBy(state, action.key);
     case "select": return selectItems(state, [action.item], action.on);
@@ -109,6 +113,7 @@ export function screenReducer(state: ScreenState, action: ScreenAction): ScreenS
     case "cursor": return { ...state, cursor: action.key };
     case "move": return move(state, action.keys, action.step);
     case "keep": return keep(state, action.keys);
+    case "undone": return { ...state, undone: action.key };
     case "panel": return openPanel(state, action.item);
     case "dialog": return { ...state, dialog: action.dialog };
   }

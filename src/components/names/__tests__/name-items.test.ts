@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { MergeGroupData } from "@/components/entities/types";
 import {
   countsOf, defaultChoice, freshItem, groupApartText, groupCombineText, groupKey, ignoredItem, listItems, matchItem, rowItem,
-  storedAliasText,
+  listedItem, storedAliasText,
 } from "../name-items";
 import type { NameLists, NameRow, SearchMatch } from "../types";
 
@@ -84,5 +84,15 @@ describe("freshItem", () => {
     expect(freshItem(old, LISTS, null).alsoCalled).toEqual([]);
     const gone = rowItem(row("Gone", { id: 99 }));
     expect(freshItem(gone, LISTS, null)).toBe(gone);
+  });
+
+  it("gives a search match its list row, with the row's 30-day count", () => {
+    const m: SearchMatch = {
+      id: 3, nameNorm: null, name: "Watched", attention: "watch", alsoCalled: [], place: "mylist",
+      snoozeAt: null, wikiTitle: null, wikiPageviewsMonthly: null,
+    };
+    expect(listedItem(matchItem(m), LISTS)).toMatchObject({ key: "e3", mentions30: 9 });
+    const elsewhere = matchItem({ ...m, id: 77 });
+    expect(listedItem(elsewhere, LISTS)).toBe(elsewhere);
   });
 });

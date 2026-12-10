@@ -89,7 +89,10 @@ export function isEntityId(value: unknown): value is number {
 /** The most names one Combine may fold into a main. */
 export const MAX_COMBINE = 50;
 
-export type NameResult = { ok: true } | { ok: false; status: 404 | 409; error: string };
+export type NameError = { ok: false; status: 404 | 409; error: string };
+export type NameResult = { ok: true } | NameError;
+/** A combine also gives the main's level before and after, for its Undo. */
+export type CombineResult = { ok: true; previousLevel: Level | null; level: Level | null } | NameError;
 
 const LEVEL_RANK: Record<Level, number> = { priority: 2, watch: 1, snooze: 0, ignore: 0 };
 
@@ -137,7 +140,7 @@ function combineConflict(mainId: number, memberIds: number[], rows: Map<number, 
  * to the main. One statement does the moves and sets merged_into, so a
  * failure leaves nothing half done. The main's level is set first: a retry
  * computes the same level. */
-export async function combineEntities(sql: Sql, mainId: number, memberIds: number[], now: Date): Promise<NameResult> {
+export async function combineEntities(sql: Sql, mainId: number, memberIds: number[], now: Date): Promise<CombineResult> {
   const rows = await loadNameRows(sql, [mainId, ...memberIds]);
   const conflict = combineConflict(mainId, memberIds, rows);
   if (!conflict.ok) return conflict;
@@ -168,7 +171,7 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
     UPDATE entities SET merged_into = ${mainId}, status = ${cols.status}, followed = ${cols.followed}
     WHERE id = ANY(${memberIds}::bigint[])
   `;
-  return { ok: true };
+  return { ok: true, previousLevel: mainLevel, level };
 }
 
 // Restores the member's own links and takes back from the main each link

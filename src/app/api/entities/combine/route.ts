@@ -37,5 +37,5 @@ export async function POST(req: NextRequest) {
   if (!parsed) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   const result = await combineEntities(getSql(), parsed.mainId, parsed.memberIds, new Date());
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, previousLevel: result.previousLevel, level: result.level });
 }

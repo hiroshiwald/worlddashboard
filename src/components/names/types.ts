@@ -19,3 +19,10 @@ export function nameKey(target: { id: number | null; nameNorm: string | null }):
   if (target.id !== null) return `e${target.id}`;
   return `c${target.nameNorm}`;
 }
+
+// The levels of src/lib/server/names.ts, for checks of server answers.
+const LEVELS: readonly string[] = ["priority", "watch", "snooze", "ignore"] satisfies Level[];
+
+export function isLevel(value: unknown): value is Level {
+  return typeof value === "string" && LEVELS.includes(value);
+}

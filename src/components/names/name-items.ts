@@ -56,6 +56,11 @@ export function freshItem(item: Item, lists: NameLists | null, matches: SearchMa
   return pool.find((i) => i.key === item.key) ?? item;
 }
 
+/** The name's list row when it has one (a search match carries no counts), else the item. */
+export function listedItem(item: Item, lists: NameLists | null): Item {
+  return listedItems(lists).find((i) => i.key === item.key) ?? item;
+}
+
 export type Counts = Record<ListKey | "duplicates", number>;
 
 export function countsOf(lists: NameLists | null, groups: number): Counts {

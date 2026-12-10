@@ -2,7 +2,7 @@ import type { MergeGroupData } from "@/components/entities/types";
 import { levelText } from "./name-format";
 import { defaultChoice, groupApartText, groupCombineText, type Choice, type Item } from "./name-items";
 import {
-  combineStep, groupApartStep, groupCombineStep, levelStep, noStep, separateMemberStep, type Step,
+  combineStep, groupApartSteps, groupCombineSteps, levelStep, noStep, separateMemberStep, type Step,
 } from "./name-requests";
 import type { AlsoCalled, Level, NameTarget } from "./types";
 
@@ -52,18 +52,18 @@ export function separateAction(member: AlsoCalled, mainId: number): Action {
   return { steps: [separateMemberStep(member.id, mainId)], text: `${member.name} is a separate name again.` };
 }
 
-function choiceStep(choice: Choice): Step {
+function choiceSteps(choice: Choice): Step[] {
   const mainId = Number(choice.mainId);
   const kept = choice.kept.filter((id) => id !== choice.mainId).map(Number);
-  return groupCombineStep(mainId, kept, choice.apart.map(Number));
+  return groupCombineSteps(mainId, kept, choice.apart.map(Number));
 }
 
 /** `choice` from the group dialog; null combines every name under the first. */
 export function groupCombineAction(groups: MergeGroupData[], choice: Choice | null): Action {
   const choices = groups.map((g) => choice ?? defaultChoice(g));
-  return { steps: choices.map(choiceStep), text: groupCombineText(groups, choices[0]) };
+  return { steps: choices.flatMap(choiceSteps), text: groupCombineText(groups, choices[0]) };
 }
 
 export function groupApartAction(groups: MergeGroupData[]): Action {
-  return { steps: groups.map((g) => groupApartStep(g.members.map((m) => Number(m.id)))), text: groupApartText(groups) };
+  return { steps: groups.flatMap((g) => groupApartSteps(g.members.map((m) => Number(m.id)))), text: groupApartText(groups) };
 }

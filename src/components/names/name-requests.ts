@@ -1,4 +1,4 @@
-import type { Level, NameTarget } from "./types";
+import { isLevel, type Level, type NameTarget } from "./types";
 
 // The screen's write requests (docs/entities-spec.md 4.3 to 4.5, 5.4 to
 // 5.6). A Step sends its requests and returns the Steps that undo them.
@@ -67,10 +67,26 @@ function separateStep(id: number, fromId: number, undo: boolean): Step {
   };
 }
 
+function levelOrNull(value: unknown): value is Level | null {
+  return value === null || isLevel(value);
+}
+
+/** The combine answer: the main's level before, and after (spec 3.2). */
+function combinedLevels(body: unknown): { previousLevel: Level | null; level: Level | null } {
+  const b = body as { previousLevel?: unknown; level?: unknown } | null;
+  if (b === null || !levelOrNull(b.previousLevel) || !levelOrNull(b.level)) {
+    throw new Error("Unexpected response: no combined level");
+  }
+  return { previousLevel: b.previousLevel, level: b.level };
+}
+
+/** Undo separates each name, and puts back the main's level when the combine raised it. */
 function combineIdsStep(mainId: number, memberIds: number[]): Step {
   return async () => {
-    await send("/api/entities/combine", "POST", { mainId, memberIds });
-    return memberIds.map((id) => separateStep(id, mainId, true));
+    const { previousLevel, level } = combinedLevels(await send("/api/entities/combine", "POST", { mainId, memberIds }));
+    const undo = memberIds.map((id) => separateStep(id, mainId, true));
+    if (previousLevel !== level) undo.push(patchStep(mainId, previousLevel));
+    return undo;
   };
 }
 
@@ -84,55 +100,66 @@ export function combineStep(main: NameTarget, members: NameTarget[]): Step {
   };
 }
 
-/** No: the two names stay apart. Undo removes the No. */
-export function noStep(a: NameTarget, b: NameTarget): Step {
+function noIdsStep(aId: number, bId: number): Step {
   return async () => {
-    const aId = await ensureId(a);
-    const bId = await ensureId(b);
     await separateStep(aId, bId, false)();
     return [separateStep(aId, bId, true)];
   };
 }
 
-/** Separate a combined name from its main. Undo combines it again. */
+/** No: the two names stay apart. Undo removes the No. */
+export function noStep(a: NameTarget, b: NameTarget): Step {
+  return async () => {
+    const aId = await ensureId(a);
+    const bId = await ensureId(b);
+    return noIdsStep(aId, bId)();
+  };
+}
+
+/** Separate a combined name from its main, which also stores a No. Undo
+ * first removes the No (the name is not merged then), then combines again. */
 export function separateMemberStep(id: number, mainId: number): Step {
   return async () => {
     await separateStep(id, mainId, false)();
-    return [combineIdsStep(mainId, [id])];
+    return [separateStep(id, mainId, true), combineIdsStep(mainId, [id])];
   };
 }
 
 /** Duplicates (spec 5.10): combine the kept names, and a No with the main
- * for each unchecked name. */
-export function groupCombineStep(mainId: number, keptIds: number[], apartIds: number[]): Step {
-  return async () => {
-    const undo = await combineIdsStep(mainId, keptIds)();
-    for (const id of apartIds) {
-      await separateStep(id, mainId, false)();
-      undo.push(separateStep(id, mainId, true));
-    }
-    return undo;
-  };
+ * for each unchecked name. One step per request, so a failure keeps the
+ * undo of the requests before it. */
+export function groupCombineSteps(mainId: number, keptIds: number[], apartIds: number[]): Step[] {
+  return [combineIdsStep(mainId, keptIds), ...apartIds.map((id) => noIdsStep(id, mainId))];
 }
 
 /** Not the same: a No for each pair of names. */
-export function groupApartStep(ids: number[]): Step {
-  return async () => {
-    const undo: Step[] = [];
-    for (let i = 0; i < ids.length; i += 1) {
-      for (let j = i + 1; j < ids.length; j += 1) {
-        await separateStep(ids[i], ids[j], false)();
-        undo.push(separateStep(ids[i], ids[j], true));
-      }
-    }
-    return undo;
-  };
+export function groupApartSteps(ids: number[]): Step[] {
+  const steps: Step[] = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) steps.push(noIdsStep(ids[i], ids[j]));
+  }
+  return steps;
+}
+
+/** A failed run: the undo of the steps that finished, and the steps not
+ * done (the failed one first). */
+export class StepsError extends Error {
+  constructor(message: string, readonly undo: Step[], readonly remaining: Step[]) {
+    super(message);
+  }
 }
 
 /** Runs steps in order (spec 5.4) and returns their undo steps, last first.
- * Stops at the first failure and throws it. */
+ * Stops at the first failure and throws a StepsError with its message. */
 export async function runSteps(steps: Step[]): Promise<Step[]> {
   const undo: Step[] = [];
-  for (const step of steps) undo.unshift(...(await step()));
+  for (let i = 0; i < steps.length; i += 1) {
+    try {
+      undo.unshift(...(await steps[i]()));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      throw new StepsError(message, undo, steps.slice(i));
+    }
+  }
   return undo;
 }

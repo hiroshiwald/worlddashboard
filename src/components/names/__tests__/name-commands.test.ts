@@ -15,6 +15,7 @@ beforeEach(() => {
     sent.push(`${init.method} ${url} ${String(init.body)}`);
     let body = { ok: true } as unknown;
     if (url === "/api/candidates") body = { id: 100 };
+    if (url === "/api/entities/combine") body = { ok: true, previousLevel: null, level: null };
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   }));
 });

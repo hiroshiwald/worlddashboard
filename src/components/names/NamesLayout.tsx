@@ -146,8 +146,15 @@ function groupHandlers({ visible, dispatch, commands }: ScreenContext): GroupHan
       dispatch({ type: "cursor", key: groupKey(group) });
       commands.openDialog({ kind: "group", group });
     },
-    combine: (group) => commands.combineGroups([group], null),
-    apart: (group) => commands.apartGroups([group]),
+    // The cursor goes to the clicked row, so the group that takes its place gets it (mockup onGroupClick).
+    combine: (group) => {
+      dispatch({ type: "cursor", key: groupKey(group) });
+      commands.combineGroups([group], null);
+    },
+    apart: (group) => {
+      dispatch({ type: "cursor", key: groupKey(group) });
+      commands.apartGroups([group]);
+    },
     select: (key, on) => dispatch({ type: "selectGroup", key, on }),
     selectAll: (on) => dispatch({ type: "selectAllGroups", keys: visible.keys, on }),
   };

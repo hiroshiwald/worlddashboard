@@ -9,8 +9,8 @@
  * Usage: node scripts/alias-review.mjs <base-url>   (writes ./alias-review.csv)
  */
 
-import { writeFileSync } from "fs";
-import { pathToFileURL } from "url";
+import { realpathSync, writeFileSync } from "fs";
+import { fileURLToPath } from "url";
 
 const OUT = "alias-review.csv";
 const PAGE = 200;
@@ -92,35 +92,37 @@ function indexByName(entities) {
   return byName;
 }
 
-function firstNamed(byName, name) {
-  const found = byName.get(normalizeName(name));
-  if (found === undefined) return null;
-  return found[0];
-}
-
+// One row per main, alias and member, so each direction of a pair that
+// name each other gets its own row.
 function addRow(rows, seen, main, alias, member) {
-  const key = [main.id, member.id].sort((a, b) => a - b).join("-");
+  const key = `${main.id}|${normalizeName(alias)}|${member.id}`;
   if (seen.has(key)) return;
   seen.add(key);
   rows.push({ main, alias, member });
 }
 
-/** The spec 6.1 rows: the fixed pairs first, then each alias that equals the
- * name of an entity of another type. One row per pair of entities. */
+/** The spec 6.1 rows: the fixed pairs first (every entity with each name,
+ * whatever its type), then each alias that equals the name of an entity of
+ * another type. */
 export function reviewRows(entities) {
   const byName = indexByName(entities);
   const rows = [];
   const seen = new Set();
   const warnings = [];
   for (const [mainName, alias] of FIXED_PAIRS) {
-    const main = firstNamed(byName, mainName);
-    const member = firstNamed(byName, alias);
-    if (main === null || member === null) {
-      const missing = main === null ? mainName : alias;
+    const mains = byName.get(normalizeName(mainName));
+    const members = byName.get(normalizeName(alias));
+    if (mains === undefined || members === undefined) {
+      let missing = alias;
+      if (mains === undefined) missing = mainName;
       warnings.push(`No entity named ${missing}. Skipped ${mainName} with ${alias}.`);
       continue;
     }
-    addRow(rows, seen, main, alias, member);
+    for (const main of mains) {
+      for (const member of members) {
+        if (member.id !== main.id) addRow(rows, seen, main, alias, member);
+      }
+    }
   }
   for (const main of entities) {
     for (const alias of main.aliases) {
@@ -148,7 +150,8 @@ export function toCsv(rows) {
     const values = ["", main.id, main.canonicalName, main.type, main.status, alias, member.id, member.canonicalName, member.type, member.status];
     lines.push(values.map(field).join(","));
   }
-  return `${lines.join("\r\n")}\r\n`;
+  // The byte order mark makes Excel read the file as UTF-8 (São Paulo, König).
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
 function parseBase(arg) {
@@ -170,7 +173,14 @@ async function main(argv) {
   console.log(`Wrote ${rows.length} rows from ${entities.length} entities to ${OUT}.`);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Run main only when node runs this file, also through a symlink, not when a
+// test imports it.
+function isEntryPoint() {
+  if (process.argv[1] === undefined) return false;
+  return fileURLToPath(import.meta.url) === realpathSync(process.argv[1]);
+}
+
+if (isEntryPoint()) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

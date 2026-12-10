@@ -32,3 +32,16 @@ export function keyCommand(key: string, ctx: KeyContext): KeyCommand | null {
   if (!ctx.dup && Object.hasOwn(ADMIN_ROW, key)) return ADMIN_ROW[key];
   return null;
 }
+
+// Every control that takes typed text, also the header's password field.
+const TEXT_ENTRY = 'input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable]';
+
+export function isTextEntry(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches(TEXT_ENTRY);
+}
+
+/** Keys do nothing with a modifier, in a text field, or while a dialog is open. */
+export function skipKey(ev: KeyboardEvent, dialogOpen: boolean): boolean {
+  if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || dialogOpen) return true;
+  return isTextEntry(ev.target);
+}

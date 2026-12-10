@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { combineStep, groupApartStep, groupCombineStep, levelStep, noStep, runSteps, separateMemberStep } from "../name-requests";
+import {
+  combineStep, groupApartSteps, groupCombineSteps, levelStep, noStep, runSteps, separateMemberStep, StepsError,
+} from "../name-requests";
 import type { NameTarget } from "../types";
 
 type Call = { url: string; method: string; body: unknown };
@@ -18,6 +20,9 @@ beforeEach(() => {
     calls.push({ url, method: String(init.method), body });
     if (url === "/api/candidates") return respond(200, { id: nextId++ });
     if (body.mainId === 409) return respond(409, { error: "Separate AOC first." });
+    if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch" });
+    if (url === "/api/entities/combine" && body.mainId === 9) return respond(200, { ok: true });
+    if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch" });
     return respond(200, { ok: true });
   }));
 });
@@ -71,23 +76,46 @@ describe("combine, No and separate", () => {
     ]);
   });
 
-  it("separates a combined name and undoes with a combine", async () => {
+  it("undoes a combine that raised the main's level with a PATCH back to the old level", async () => {
+    const undo = await runSteps([combineStep(entity(8), [entity(2)])]);
+    await runSteps(undo);
+    expect(sent().slice(1)).toEqual([
+      'POST /api/entities/separate {"id":2,"fromId":8,"undo":true}',
+      'PATCH /api/entities/8 {"attention":null}',
+    ]);
+  });
+
+  it("throws on a combine answer without the levels", async () => {
+    await expect(runSteps([combineStep(entity(9), [entity(2)])])).rejects.toThrow("Unexpected response");
+  });
+
+  it("separates a combined name; undo removes the stored No, then combines again", async () => {
     const undo = await runSteps([separateMemberStep(5, 1)]);
     await runSteps(undo);
     expect(sent()).toEqual([
       'POST /api/entities/separate {"id":5,"fromId":1,"undo":false}',
+      'POST /api/entities/separate {"id":5,"fromId":1,"undo":true}',
       'POST /api/entities/combine {"mainId":1,"memberIds":[5]}',
     ]);
   });
 
-  it("combines a duplicate group with a No for each unchecked name, and keeps pairs apart", async () => {
-    const undo = await runSteps([groupCombineStep(1, [2], [3])]);
-    expect(undo).toHaveLength(2);
-    calls = [];
-    await runSteps([groupApartStep([1, 2, 3])]);
+  it("combines a duplicate group with a No for each unchecked name, and undoes each request", async () => {
+    const undo = await runSteps(groupCombineSteps(1, [2], [3]));
+    await runSteps(undo);
+    expect(sent()).toEqual([
+      'POST /api/entities/combine {"mainId":1,"memberIds":[2]}',
+      'POST /api/entities/separate {"id":3,"fromId":1,"undo":false}',
+      'POST /api/entities/separate {"id":3,"fromId":1,"undo":true}',
+      'POST /api/entities/separate {"id":2,"fromId":1,"undo":true}',
+    ]);
+  });
+
+  it("keeps each pair of a group apart, and undoes each No", async () => {
+    const undo = await runSteps(groupApartSteps([1, 2, 3]));
     expect(sent().map((s) => s.split(" ").slice(2).join(" "))).toEqual([
       '{"id":1,"fromId":2,"undo":false}', '{"id":1,"fromId":3,"undo":false}', '{"id":2,"fromId":3,"undo":false}',
     ]);
+    expect(undo).toHaveLength(3);
   });
 });
 
@@ -101,5 +129,17 @@ describe("runSteps", () => {
     calls = [];
     await expect(runSteps([combineStep(entity(409), [entity(2)]), levelStep(entity(3), "watch")])).rejects.toThrow("Separate AOC first.");
     expect(calls).toHaveLength(1);
+  });
+
+  it("on a failure, keeps the undo of the finished steps and the steps not done", async () => {
+    const failing = combineStep(entity(409), [entity(2)]);
+    const last = levelStep(entity(3), "watch");
+    const error = await runSteps([levelStep(entity(1), "watch"), failing, last]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StepsError);
+    const { undo, remaining } = error as StepsError;
+    expect(remaining).toEqual([failing, last]);
+    calls = [];
+    await runSteps(undo);
+    expect(sent()).toEqual(['PATCH /api/entities/1 {"attention":null}']);
   });
 });

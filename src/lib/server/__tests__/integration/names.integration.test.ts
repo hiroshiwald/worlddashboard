@@ -190,7 +190,7 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       await linkAll(m1, [a1, a2, a3]);
       await linkAll(m2, [a1, a2, a5]);
 
-      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({ ok: true });
+      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({ ok: true, previousLevel: null, level: null });
       expect(await links(main)).toEqual([a1, a2, a3, a4, a5]);
       expect(await links(m1)).toEqual([]);
       expect(await entityRow(m2)).toMatchObject({ status: "dismissed", followed: false });
@@ -206,7 +206,7 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       await sql!`INSERT INTO entity_mentions_hourly (entity_id, bucket, mentions, source_count)
                  VALUES (${main}, '2026-12-10T10:00:00Z', 2, 1), (${member}, '2026-12-10T09:00:00Z', 5, 1)`;
 
-      await combineEntities(sql!, main, [member], NOW);
+      expect(await combineEntities(sql!, main, [member], NOW)).toEqual({ ok: true, previousLevel: null, level: "watch" });
       expect(await entityRow(main)).toMatchObject({ attention: "watch", status: "tracked", followed: true });
       expect((await entityRow(member)).attention).toBe("watch");
       const facts = await loadEntityFacts(sql!, [String(main)], NOW);
