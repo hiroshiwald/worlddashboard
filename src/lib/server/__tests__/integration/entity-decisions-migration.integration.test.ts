@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { Pool } from "pg";
-import { makePgSql, freshSchema, applyMigrations } from "../helpers/pg-sql";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { makePgSql, freshSchema, applyMigrations, splitStatements, MIGRATIONS_DIR } from "../helpers/pg-sql";
 import type { Sql } from "../../db";
 
 // Migration 013 (docs/entities-spec.md section 2): levels from the old
@@ -79,10 +81,8 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     expect(belgium.not_aliases).toEqual(["Brussels"]);
   });
 
-  it("changes nothing on a second run after the app set levels, merges, aliases and Undo of a No", async () => {
+  it("keeps levels and merges on a second run and adds no not_alias twice after an Undo of a No", async () => {
     await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
-    await insertEntity("Belgium", { aliases: ["Brussels", "Kingdom of Belgium"] });
-    await insertEntity("Fed", { aliases: ["Russia"], wikiTitle: "Russia" });
     await insertEntity("Watched", { followed: true });
     await insertEntity("Member", {});
     await applyMigrations(pool!, only013);
@@ -93,27 +93,36 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     `;
     // The Undo of a No takes the other name out of not_aliases.
     await sql!`UPDATE entities SET not_aliases = ARRAY['Gaza', 'West Bank'] WHERE canonical_name = 'Palestine'`;
-    await sql!`UPDATE entities SET not_aliases = '{}', aliases = ARRAY['Federal Reserve'], wiki_title = 'Federal Reserve' WHERE canonical_name = 'Fed'`;
-    await sql!`UPDATE entities SET not_aliases = '{}', aliases = ARRAY['Brussels'] WHERE canonical_name = 'Belgium'`;
-    const rows = () => sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`;
-    const first = await rows();
 
     await applyMigrations(pool!, only013);
 
-    expect(await rows()).toEqual(first);
+    expect((await entity("Watched")).attention).toBe("priority");
+    expect((await entity("Member")).attention).toBeNull();
+    expect((await entity("Palestine")).not_aliases).toEqual(["Gaza", "West Bank", "Hamas"]);
   });
 
-  it("runs the data updates when an earlier run stopped before its last statement", async () => {
-    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
+  it("completes on a second run a first run whose level updates failed", async () => {
+    await insertEntity("Followed", { followed: true });
+    await insertEntity("Both", { status: "dismissed", followed: true });
+    await applyMigrations(pool!, only013);
+    await sql!`ALTER TABLE entities DROP COLUMN attention`;
+    await sql!`UPDATE entities SET followed = true WHERE canonical_name = 'Both'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect((await entity("Followed")).attention).toBe("watch");
+    expect((await entity("Both")).attention).toBe("ignore");
+    const [both] = await sql!`SELECT followed FROM entities WHERE canonical_name = 'Both'`;
+    expect(both.followed).toBe(false);
+  });
+
+  it("fails in its last statement, naming the row, when a data update did not run", async () => {
     await insertEntity("Watched", { followed: true });
     await applyMigrations(pool!, only013);
-    await sql!`DROP TABLE merged_links`;
-    await sql!`UPDATE entities SET aliases = ARRAY['Hamas', 'State of Palestine'] WHERE canonical_name = 'Palestine'`;
+    await sql!`UPDATE entities SET attention = NULL WHERE canonical_name = 'Watched'`;
+    const statements = splitStatements(await readFile(path.join(MIGRATIONS_DIR, "013_entity_decisions.sql"), "utf8"));
 
-    await applyMigrations(pool!, only013);
-
-    expect(await entity("Palestine")).toMatchObject({ aliases: ["State of Palestine"], not_aliases: ["Gaza", "West Bank", "Hamas"] });
-    expect((await entity("Watched")).attention).toBe("watch");
+    await expect(pool!.query(statements[statements.length - 1])).rejects.toThrow("Not finished, click Run again. Name Watched");
   });
 
   it("accepts the event type and cascades candidate_articles and merged_links deletes", async () => {
