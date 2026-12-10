@@ -117,6 +117,8 @@ Some names hold another name by mistake, for example "Fed" as another name of "F
 
    > Apply my marks in this alias review file, as docs/entities-spec.md section 6.3 says.
 
+   The session then gives you a second database update for the Remove rows. Add it as in step 1. It also gives you the steps for the Combine rows.
+
 ### Step 4: Test the well-known-name check (test 7.1)
 
 This test checks that the app removes the same well-known names that you removed by hand from the December 9 list.
