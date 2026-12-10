@@ -23,7 +23,7 @@ export function normalizeName(name: string): string {
 
 // Folds country abbreviations so "US Navy" and "United States Navy" compare equal.
 // Used for name/alias comparison only, never for Wikipedia titles.
-function foldCountry(name: string): string {
+export function foldCountry(name: string): string {
   const normalized = normalizeName(name);
   if (normalized === "us" || normalized === "usa" || normalized === "u s") {
     return "united states";

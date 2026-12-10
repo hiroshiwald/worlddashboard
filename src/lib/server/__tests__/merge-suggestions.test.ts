@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { assembleMergeSuggestions, computeReason, loadMergeSuggestions } from "../merge-suggestions";
+import { assembleMergeSuggestions, computeReason, loadMergeSuggestions, storedAlias } from "../merge-suggestions";
 import type { MergeEntity } from "../../soft-merge";
 import type { Sql, SqlRow } from "../db";
 
@@ -31,6 +31,19 @@ describe("computeReason", () => {
   });
 });
 
+describe("storedAlias", () => {
+  it("names the first name that is stored as another name of a group member", () => {
+    const korea = [ent("1", "South Korea", { aliases: ["Korea"] }), ent("2", "Korea")];
+    expect(storedAlias(korea)).toEqual({ name: "Korea", of: "South Korea" });
+    expect(storedAlias([...korea].reverse())).toEqual({ name: "Korea", of: "South Korea" });
+  });
+  it("is null when no member stores another member's name", () => {
+    const a = ent("1", "USA", { wikiTitle: "United States" });
+    const b = ent("2", "US", { wikiTitle: "United States" });
+    expect(storedAlias([a, b])).toBeNull();
+  });
+});
+
 describe("assembleMergeSuggestions", () => {
   const entities = [
     row(1, "Russia", { aliases: ["Russland"], wiki_title: "Russia" }),
@@ -47,6 +60,7 @@ describe("assembleMergeSuggestions", () => {
       ["2", 3, "candidate"],
     ]);
     expect(group.reason).toBe("alias+wiki");
+    expect(group.storedAlias).toEqual({ name: "Russland", of: "Russia" });
   });
 
   it("applies limit and treats missing counts as 0", () => {

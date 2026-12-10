@@ -2,7 +2,7 @@
 
 import type { MergeGroupData } from "@/components/entities/types";
 import type { NameStyles } from "./styles";
-import { groupKey, groupWho } from "./name-items";
+import { groupKey, groupWho, storedAliasText } from "./name-items";
 import { AllBox, CheckCell, Line, onRowClick, WikiLink, type Picked } from "./NameParts";
 
 // The Duplicates table (docs/entities-mockup.html groupRowHtml, groupHead).
@@ -41,7 +41,7 @@ function GroupNames({ group, s, onOpen }: { group: MergeGroupData; s: NameStyles
 
 /** Why the app suggests these names together. */
 function ReasonLine({ group, s }: { group: MergeGroupData; s: NameStyles }) {
-  if (group.wikiTitle === null) return <Line className={s.WARN}>No shared Wikipedia page.</Line>;
+  if (group.wikiTitle === null) return <Line className={s.WARN}>{storedAliasText(group)}No shared Wikipedia page.</Line>;
   return <Line className={s.MUTED}>Same Wikipedia page: <WikiLink title={group.wikiTitle} /></Line>;
 }
 

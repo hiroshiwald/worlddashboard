@@ -5,6 +5,13 @@ import type { MergeGroupData } from "@/components/entities/types";
 
 const REASONS = new Set(["alias", "wiki", "alias+wiki"]);
 
+function isStoredAlias(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== "object") return false;
+  const a = value as { name?: unknown; of?: unknown };
+  return typeof a.name === "string" && typeof a.of === "string";
+}
+
 function isGroup(value: unknown): value is MergeGroupData {
   if (typeof value !== "object" || value === null) return false;
   const g = value as Partial<MergeGroupData>;
@@ -13,7 +20,8 @@ function isGroup(value: unknown): value is MergeGroupData {
     Array.isArray(g.members) &&
     typeof g.reason === "string" &&
     REASONS.has(g.reason) &&
-    (g.wikiTitle === null || typeof g.wikiTitle === "string")
+    (g.wikiTitle === null || typeof g.wikiTitle === "string") &&
+    isStoredAlias(g.storedAlias)
   );
 }
 

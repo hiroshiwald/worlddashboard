@@ -1,4 +1,4 @@
-import { buildMergeGroups, sharesNameOrAlias, sharesWikiTitle, type MergeEntity } from "../soft-merge";
+import { buildMergeGroups, foldCountry, sharesNameOrAlias, sharesWikiTitle, type MergeEntity } from "../soft-merge";
 import type { Sql, SqlRow } from "./db";
 
 export type MergeReason = "alias" | "wiki" | "alias+wiki";
@@ -21,6 +21,13 @@ export interface MergeSuggestionGroup {
   reason: MergeReason;
   /** The Wikipedia title that 2 or more members share, else null. */
   wikiTitle: string | null;
+  /** The first member name stored as another name of a member, else null. */
+  storedAlias: StoredAlias | null;
+}
+
+export interface StoredAlias {
+  name: string;
+  of: string;
 }
 
 interface Candidate extends MergeEntity {
@@ -51,6 +58,19 @@ export function sharedWikiTitle(members: MergeEntity[]): string | null {
   for (let i = 0; i < members.length; i += 1) {
     for (let j = i + 1; j < members.length; j += 1) {
       if (sharesWikiTitle(members[i], members[j])) return members[i].wikiTitle;
+    }
+  }
+  return null;
+}
+
+/** Pure. The first member name that another member stores as an alias, else null. */
+export function storedAlias(members: MergeEntity[]): StoredAlias | null {
+  for (const owner of members) {
+    const aliases = owner.aliases.map((alias) => foldCountry(alias));
+    for (const other of members) {
+      if (other !== owner && aliases.includes(foldCountry(other.name))) {
+        return { name: other.name, of: owner.name };
+      }
     }
   }
   return null;
@@ -104,6 +124,7 @@ export function assembleMergeSuggestions(
         })),
         reason: computeReason(members),
         wikiTitle: sharedWikiTitle(members),
+        storedAlias: storedAlias(members),
       };
     });
 }

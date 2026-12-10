@@ -104,6 +104,12 @@ export function groupApartText(groups: MergeGroupData[]): string {
   return `${joinAnd(groups[0].members.map((m) => m.name))} stay separate.`;
 }
 
+/** "Korea is stored as another name of South Korea. ", or "" when no name is. */
+export function storedAliasText(group: MergeGroupData): string {
+  if (group.storedAlias === null) return "";
+  return `${group.storedAlias.name} is stored as another name of ${group.storedAlias.of}. `;
+}
+
 /** "Federal Reserve and 2 other names", for the row's labels. */
 export function groupWho(group: MergeGroupData): string {
   return `${group.members[0].name} and ${plural(group.members.length - 1, "other name")}`;

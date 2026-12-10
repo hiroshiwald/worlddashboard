@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { MergeGroupData } from "@/components/entities/types";
 import {
   countsOf, defaultChoice, freshItem, groupApartText, groupCombineText, groupKey, ignoredItem, listItems, matchItem, rowItem,
+  storedAliasText,
 } from "../name-items";
 import type { NameLists, NameRow, SearchMatch } from "../types";
 
@@ -15,7 +16,7 @@ function row(name: string, extra: Partial<NameRow> = {}): NameRow {
 
 function group(names: string[]): MergeGroupData {
   const members = names.map((name, i) => ({ id: String(i + 10), name, type: "company", mentions14d: 5 - i, status: "tracked" }));
-  return { canonical: members[0], members, reason: "wiki", wikiTitle: null };
+  return { canonical: members[0], members, reason: "wiki", wikiTitle: null, storedAlias: null };
 }
 
 const LISTS: NameLists = {
@@ -67,6 +68,13 @@ describe("duplicate groups", () => {
     expect(groupCombineText([g, g], defaultChoice(g))).toBe("Combined 2 groups.");
     expect(groupApartText([g])).toBe("Federal Reserve, Fed and US Fed stay separate.");
     expect(groupApartText([g, g])).toBe("2 groups stay separate.");
+  });
+
+  it("says which name is stored as another name", () => {
+    const g = group(["South Korea", "Korea"]);
+    expect(storedAliasText(g)).toBe("");
+    expect(storedAliasText({ ...g, storedAlias: { name: "Korea", of: "South Korea" } }))
+      .toBe("Korea is stored as another name of South Korea. ");
   });
 });
 

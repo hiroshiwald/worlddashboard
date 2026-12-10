@@ -81,6 +81,7 @@ describe("duplicate group actions", () => {
     ],
     reason: "wiki",
     wikiTitle: "Federal Reserve",
+    storedAlias: null,
   };
 
   it("combines the kept names and keeps the others apart from the main", async () => {

@@ -11,7 +11,8 @@ const { resolveNamesBatch, lookupWikidataFame, lookupFameFromMatch } = await imp
 const { runCandidateFameSweep } = await import("../fame-sweep");
 
 const NOW = new Date("2026-12-10T12:00:00Z");
-const LATER = NOW.getTime() + 60_000;
+// The sweep compares its deadline with the real clock, so no fixed time works here.
+const LATER = Number.MAX_SAFE_INTEGER;
 
 function candidate(name: string, extra: SqlRow = {}): SqlRow {
   return { name_norm: name.toLowerCase(), display_name: name, wiki_title: null, first_seen_at: "2026-12-05T00:00:00Z", outlets: 3, ...extra };

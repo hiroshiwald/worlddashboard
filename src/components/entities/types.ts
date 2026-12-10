@@ -109,4 +109,6 @@ export interface MergeGroupData {
   reason: "alias" | "wiki" | "alias+wiki";
   /** The Wikipedia title that 2 or more names share, else null. */
   wikiTitle: string | null;
+  /** The first name stored as another name of a group name, else null. */
+  storedAlias: { name: string; of: string } | null;
 }

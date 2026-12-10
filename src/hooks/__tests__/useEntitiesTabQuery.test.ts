@@ -24,6 +24,7 @@ const group = {
   members: [{ id: "2", name: "Russland", type: "country", mentions14d: 2, status: "tracked" }],
   reason: "alias",
   wikiTitle: null,
+  storedAlias: { name: "Russland", of: "Russia" },
 };
 
 describe("parseMergeGroups", () => {
@@ -34,6 +35,12 @@ describe("parseMergeGroups", () => {
 
   it("throws on a wikiTitle that is not a string or null", () => {
     expect(() => parseMergeGroups({ groups: [{ ...group, wikiTitle: 5 }] })).toThrow();
+  });
+
+  it("accepts a null storedAlias and throws on a wrong one", () => {
+    expect(parseMergeGroups({ groups: [{ ...group, storedAlias: null }] })).toHaveLength(1);
+    expect(() => parseMergeGroups({ groups: [{ ...group, storedAlias: { name: "Russland" } }] })).toThrow();
+    expect(() => parseMergeGroups({ groups: [{ ...group, storedAlias: undefined }] })).toThrow();
   });
 
   it("throws on a wrong shape", () => {
