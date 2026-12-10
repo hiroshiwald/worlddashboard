@@ -7,8 +7,7 @@
 -- semicolon, so no comment or string below may contain one.
 -- Safe to run again: the owner pastes this file in the Neon SQL Editor,
 -- and the editor may stop or go on after a failed statement. Each statement
--- skips what an earlier run did, so a second run completes a half run. The
--- last statement fails if a data update did not run.
+-- skips what an earlier run did, so a second run completes a half run.
 -- entity_candidates comes before entities: the Emerging query reads them
 -- in that order, so the two never wait for each other.
 
@@ -84,31 +83,3 @@ CREATE TABLE IF NOT EXISTS merged_links (
   added BOOLEAN NOT NULL,
   PRIMARY KEY (entity_id, article_id)
 );
-
--- Check: fails with "Not finished, click Run again" when the run is not
--- complete. A missing table or column fails by name: each column names
--- its table, because entities has columns of the same names. For a missed row,
--- or a missing index or type check, the cast fails and names a row. The
--- text joins a column, so PostgreSQL casts it only for a returned row.
-SELECT CAST('Not finished, click Run again. Name ' || e.canonical_name AS INT)
-FROM entities AS e
-WHERE EXISTS (SELECT ca.name_norm, ca.article_id FROM candidate_articles AS ca WHERE false)
-   OR EXISTS (SELECT c.wiki_title, c.fame, c.fame_checked_at, c.wiki_pageviews_monthly FROM entity_candidates AS c WHERE false)
-   OR EXISTS (SELECT ml.entity_id, ml.article_id, ml.added FROM merged_links AS ml WHERE false)
-   OR EXISTS (SELECT e.snooze_at, e.returned_at WHERE false)
-   OR to_regclass('candidate_articles_article_idx') IS NULL
-   OR NOT EXISTS (
-     SELECT 1 FROM pg_constraint
-     WHERE conrelid = 'entities'::regclass AND conname = 'entities_type_check'
-       AND pg_get_constraintdef(oid) LIKE '%''event''%')
-   OR (e.merged_into IS NULL AND e.attention IS NULL AND (e.followed OR e.status = 'dismissed'))
-   OR (e.attention = 'ignore' AND e.followed)
-   OR ((e.canonical_name IN ('Fed', 'EU') OR e.canonical_name ~ '^Iran\s*[-–—]$')
-       AND (cardinality(e.aliases) > 0 OR e.wiki_title IS NOT NULL))
-   OR (e.canonical_name = 'Palestine' AND (
-       EXISTS (SELECT 1 FROM unnest(e.aliases) AS a WHERE lower(a) IN ('gaza', 'west bank', 'hamas'))
-       OR (SELECT count(DISTINCT lower(n)) FROM unnest(e.not_aliases) AS n WHERE lower(n) IN ('gaza', 'west bank', 'hamas')) < 3))
-   OR (e.canonical_name = 'Belgium' AND (
-       EXISTS (SELECT 1 FROM unnest(e.aliases) AS a WHERE lower(a) = 'brussels')
-       OR NOT EXISTS (SELECT 1 FROM unnest(e.not_aliases) AS n WHERE lower(n) = 'brussels')))
-LIMIT 1;

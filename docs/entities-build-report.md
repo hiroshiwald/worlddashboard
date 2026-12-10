@@ -73,6 +73,8 @@ Two services run the site. **Neon** keeps the data: this is the database. **Verc
 
 ### Step 1: Add the new storage places to the database (in Neon)
 
+Done on December 10.
+
 The new screen saves your choices (Watch, Snooze and the others) in places that the database does not have yet. This step adds them. The website keeps working during this step. You can safely run this step again.
 
 1. In a new browser tab, open https://console.neon.tech and log in.
@@ -81,7 +83,7 @@ The new screen saves your choices (Watch, Snooze and the others) in places that 
 3. Click in the text box. Delete all text in it: press Ctrl+A (Cmd+A on a Mac), then press Delete.
 4. In a new browser tab, open https://github.com/hiroshiwald/worlddashboard/blob/claude/sharp-bell-cmvmm8/migrations/013_entity_decisions.sql
 5. Above the text, on the right, click the button with two small squares ("Copy raw file"). This copies the whole text.
-6. Go back to the Neon tab. Click in the empty text box and paste (Ctrl+V on Windows, Cmd+V on a Mac). The text starts with "-- Entities tab decisions", and its last line starts with "WHERE canonical_name = 'Belgium'".
+6. Go back to the Neon tab. Click in the empty text box and paste (Ctrl+V on Windows, Cmd+V on a Mac). The text starts with "-- Entities tab decisions".
 7. Make sure that no text is highlighted. Then click "Run".
 8. If a red error shows, click "Run" one more time. A second run completes the first run.
 9. If a red error shows again, take a screenshot of the whole Neon page and send it to a Claude Code session. If no red error shows, send this to a Claude Code session: "Neon done. Check the database and put the new screen live, as docs/entities-build-report.md section 2 step 2 says."
@@ -89,6 +91,8 @@ The new screen saves your choices (Watch, Snooze and the others) in places that 
 From the moment you click "Run" until you see the new screen in step 3, do not click any button on the site: the old screen saves its clicks in places that the new screen does not read.
 
 ### Step 2: Put the new screen on the website (a Claude Code session does this)
+
+Done on December 10 at 23:04 UTC.
 
 The session checks that the database has the new storage places, then tells Vercel to show the new code.
 
