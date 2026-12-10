@@ -12,7 +12,7 @@ vi.mock("@/lib/server/entity-ingest", () => ({ processNewArticles: vi.fn() }));
 vi.mock("@/lib/server/settings", () => ({ getSettings: vi.fn() }));
 vi.mock("@/lib/server/detectors", () => ({ runDetectors: vi.fn(), computeWarmupState: vi.fn() }));
 vi.mock("@/lib/server/signal-store", () => ({ persistSignals: vi.fn() }));
-vi.mock("@/lib/server/fame-sweep", () => ({ runFameSweep: vi.fn() }));
+vi.mock("@/lib/server/fame-sweep", () => ({ runFameSweep: vi.fn(), runCandidateFameSweep: vi.fn(), SWEEP_WALL_CLOCK_BUDGET_MS: 12000 }));
 vi.mock("@/lib/server/names", () => ({ wakeSnoozed: vi.fn() }));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
@@ -22,7 +22,7 @@ const { processNewArticles } = await import("@/lib/server/entity-ingest");
 const { getSettings } = await import("@/lib/server/settings");
 const { runDetectors, computeWarmupState } = await import("@/lib/server/detectors");
 const { persistSignals } = await import("@/lib/server/signal-store");
-const { runFameSweep } = await import("@/lib/server/fame-sweep");
+const { runFameSweep, runCandidateFameSweep } = await import("@/lib/server/fame-sweep");
 const { wakeSnoozed } = await import("@/lib/server/names");
 const { runIngest } = await import("../run-ingest");
 
@@ -49,6 +49,7 @@ beforeEach(() => {
   vi.mocked(computeWarmupState).mockReturnValue({ active: false, daysRemaining: 0 });
   vi.mocked(persistSignals).mockResolvedValue({ created: 0, refreshed: 0, suppressed: 0, purged: 0, expired: 0 });
   vi.mocked(runFameSweep).mockResolvedValue({ checked: 0, succeeded: 0, failed: 0, failureReasons: {} });
+  vi.mocked(runCandidateFameSweep).mockReset().mockResolvedValue({ checked: 2, succeeded: 2, failed: 0, failureReasons: {} });
   vi.mocked(wakeSnoozed).mockResolvedValue(0);
 });
 
@@ -127,6 +128,30 @@ describe("runIngest: fame sweep stage", () => {
     expect(result.body.signals).toBeDefined();
     expect(result.body.warmup).toBeDefined();
     expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("fame-sweep"), expect.any(Error));
+    consoleError.mockRestore();
+  });
+
+  it("runs the candidate fame check after the entity sweep with the same deadline", async () => {
+    const result = await runIngest();
+    expect(result.body.candidateFame).toEqual({ checked: 2, succeeded: 2, failed: 0, failureReasons: {} });
+    const entityDeadline = vi.mocked(runFameSweep).mock.lastCall![2];
+    expect(vi.mocked(runCandidateFameSweep).mock.lastCall![2]).toBe(entityDeadline);
+  });
+
+  it("skips the candidate fame check when the entity sweep was rate limited", async () => {
+    vi.mocked(runFameSweep).mockResolvedValue({ checked: 1, succeeded: 0, failed: 1, failureReasons: {}, abortedReason: "rate_limited" });
+    const result = await runIngest();
+    expect(result.body.candidateFame).toBeNull();
+    expect(runCandidateFameSweep).not.toHaveBeenCalled();
+  });
+
+  it("a candidate fame failure logs loudly and does not abort the run", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(runCandidateFameSweep).mockRejectedValue(new Error("down"));
+    const result = await runIngest();
+    expect(result.status).toBe(200);
+    expect(result.body.candidateFame).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("candidate-fame"), expect.any(Error));
     consoleError.mockRestore();
   });
 

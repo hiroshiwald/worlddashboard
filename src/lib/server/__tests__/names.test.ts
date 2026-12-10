@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { levelColumns, isLevel, fold, sameAs, combinedLevel, type SameAsRow } from "../names";
+import { levelColumns, isLevel, fold, sameAs, combinedLevel, isFragment, isReviewable, type SameAsRow, type ReviewInput } from "../names";
 
 describe("levelColumns", () => {
   it("follows an unmerged priority or watch name", () => {
@@ -91,5 +91,66 @@ describe("sameAs", () => {
     ];
     expect(sameAs(rows)[0]!.name).toBe("Fidelity Holdings");
     expect(sameAs(rows.slice(0, 2).concat(rows[3]))[0]!.name).toBe("Fidelity Bank Group");
+  });
+});
+
+describe("isFragment", () => {
+  it.each([
+    "China -", "Why Trump", "VI", "China's", "Workers'", "Xi", "MDC", "The Hague", "Port of the",
+    "An", "what next", ": Biden", "Biden,", "Smith &", "Foo (", "Iran –", "Gaza’s",
+  ])("%s is a fragment", (name) => {
+    expect(isFragment(name)).toBe(true);
+  });
+
+  it.each(["Hong Kong", "CDU", "DMV", "Charles III", "Pope Leo XIV", "Theranos", "Whyte Group", "A24 Films"])(
+    "%s is not a fragment",
+    (name) => {
+      expect(isFragment(name)).toBe(false);
+    },
+  );
+});
+
+describe("isReviewable", () => {
+  const NOW = new Date("2026-12-10T12:00:00Z");
+  const base: ReviewInput = {
+    kind: "candidate",
+    name: "Kestrel Basin",
+    fame: "not_famous",
+    firstSeenAt: new Date("2026-12-01T00:00:00Z"),
+    outlets: 3,
+    returnedAt: null,
+  };
+  const entityNames = new Set(["china"]);
+
+  it("admits a name that passes every rule", () => {
+    expect(isReviewable(base, entityNames, NOW)).toBe(true);
+  });
+
+  it("rule 1: refuses a fragment", () => {
+    expect(isReviewable({ ...base, name: "China -" }, entityNames, NOW)).toBe(false);
+  });
+
+  it("rule 2: refuses a candidate whose folded name is an entity's name, but not an entity", () => {
+    expect(isReviewable({ ...base, name: "CHINA" }, entityNames, NOW)).toBe(false);
+    expect(isReviewable({ ...base, kind: "entity", name: "China" }, entityNames, NOW)).toBe(true);
+  });
+
+  it("rule 3: refuses a famous or unknown name", () => {
+    expect(isReviewable({ ...base, fame: "famous" }, entityNames, NOW)).toBe(false);
+    expect(isReviewable({ ...base, fame: "unknown" }, entityNames, NOW)).toBe(false);
+  });
+
+  it("rule 4: refuses a name first seen more than 30 days ago", () => {
+    expect(isReviewable({ ...base, firstSeenAt: new Date("2026-11-10T11:59:59Z") }, entityNames, NOW)).toBe(false);
+    expect(isReviewable({ ...base, firstSeenAt: new Date("2026-11-10T12:00:00Z") }, entityNames, NOW)).toBe(true);
+  });
+
+  it("rule 5: refuses a name with fewer than 3 outlets", () => {
+    expect(isReviewable({ ...base, outlets: 2 }, entityNames, NOW)).toBe(false);
+  });
+
+  it("a returned entity skips the rules", () => {
+    const returned: ReviewInput = { ...base, kind: "entity", name: "VI", fame: "famous", outlets: 0, returnedAt: NOW };
+    expect(isReviewable(returned, entityNames, NOW)).toBe(true);
   });
 });

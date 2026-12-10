@@ -3,6 +3,7 @@ import { lookupWikidataFame, lookupFameFromMatch, resolveNamesBatch, EntityDetai
 import { computeWikiFameVerdict } from "./fame";
 import { normalizeName } from "./extract-v2";
 import { COUNTRY_DICT, ORG_DICT, REGION_DICT, DictEntry } from "../entity-dictionaries";
+import { fold, passesReviewBasics } from "./names";
 
 const BATCH_LIMIT = 40;
 const CHUNK_SIZE = 3;
@@ -25,7 +26,7 @@ const MAX_EXCEPTION_SAMPLES = 3;
 // Still safely inside Vercel's 60s function ceiling alongside ingest's other
 // budgets (FABLE-ROADMAP.md §14b): the LLM extraction stage's own timeout
 // plus feed fetch/persist/detect-signals all share that same 60s invocation.
-const SWEEP_WALL_CLOCK_BUDGET_MS = 12000;
+export const SWEEP_WALL_CLOCK_BUDGET_MS = 12000;
 
 const ALL_DICT_ENTRIES: DictEntry[] = [...COUNTRY_DICT, ...ORG_DICT, ...REGION_DICT];
 
@@ -260,9 +261,9 @@ export interface FameSweepStats {
   abortedReason?: string;
 }
 
-function chunkEntities(entities: FameCheckEntity[], size: number): FameCheckEntity[][] {
-  const chunks: FameCheckEntity[][] = [];
-  for (let i = 0; i < entities.length; i += size) chunks.push(entities.slice(i, i + size));
+function chunkItems<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
   return chunks;
 }
 
@@ -325,35 +326,132 @@ export async function runFameSweep(
   deadline: number = Date.now() + SWEEP_WALL_CLOCK_BUDGET_MS,
 ): Promise<FameSweepStats> {
   const batch = await selectSweepBatch(sql);
+  const start = await resolveBatch(batch.map((entity) => entity.canonicalName));
+  if (!start.ok) return start.stats;
+  const check = (entity: FameCheckEntity) => checkAndWriteEntityFame(sql, entity, now, start.matches.get(entity.canonicalName));
+  return sweepChunks(batch, check, deadline);
+}
 
-  const batchResolution = await resolveNamesBatch(batch.map((entity) => entity.canonicalName));
+type BatchStart = { ok: true; matches: Map<string, EntityDetails> } | { ok: false; stats: FameSweepStats };
+
+// One resolveNamesBatch call for a whole batch. A 429/403 aborts the run
+// before any item is touched. Any other batch failure (timeout, 500,
+// malformed body) only means no name gets the shortcut: each item falls
+// back to its own per-name lookup.
+async function resolveBatch(names: string[]): Promise<BatchStart> {
+  const batchResolution = await resolveNamesBatch(names);
   if (!batchResolution.ok && isRateLimitReason(batchResolution.reason)) {
-    // Blocked on the very first request of this tick — abort before
-    // touching a single entity.
-    return { checked: 0, succeeded: 0, failed: 0, failureReasons: { [batchResolution.reason]: 1 }, abortedReason: "rate_limited" };
+    const stats = { checked: 0, succeeded: 0, failed: 0, failureReasons: { [batchResolution.reason]: 1 }, abortedReason: "rate_limited" };
+    return { ok: false, stats };
   }
-  // A non-rate-limit batch failure (timeout, 500, malformed body) just means
-  // no names get the shortcut this tick — every entity falls back to its
-  // own per-name lookup below, exactly as if resolveNamesBatch didn't exist.
-  const matchesByName = batchResolution.ok ? batchResolution.matches : new Map<string, EntityDetails>();
+  if (!batchResolution.ok) return { ok: true, matches: new Map<string, EntityDetails>() };
+  return { ok: true, matches: batchResolution.matches };
+}
 
+// CHUNK_SIZE checks at a time until the deadline, never pre-empting a chunk
+// in flight. One 429/403 stops the run (the circuit breaker above).
+async function sweepChunks<T>(items: T[], check: (item: T) => Promise<FameCheckOutcome>, deadline: number): Promise<FameSweepStats> {
   const outcomes: FameCheckOutcome[] = [];
   let abortedReason: string | undefined;
-
-  for (const chunk of chunkEntities(batch, CHUNK_SIZE)) {
+  for (const chunk of chunkItems(items, CHUNK_SIZE)) {
     if (Date.now() >= deadline) break;
-    const chunkOutcomes = await Promise.all(
-      chunk.map((entity) => checkAndWriteEntityFame(sql, entity, now, matchesByName.get(entity.canonicalName))),
-    );
+    const chunkOutcomes = await Promise.all(chunk.map(check));
     outcomes.push(...chunkOutcomes);
-
     const rateLimited = chunkOutcomes.some((o) => o.outcome === "failure" && isRateLimitReason(o.reason));
     if (rateLimited) {
       abortedReason = "rate_limited";
       break;
     }
   }
-
   const stats = tallyOutcomes(outcomes);
   return abortedReason ? { ...stats, abortedReason } : stats;
+}
+
+// ---- Candidate fame check (docs/entities-spec.md 2.3 item 2) ----
+
+export interface FameCheckCandidate {
+  nameNorm: string;
+  /** wiki_title, else display_name. */
+  lookupName: string;
+}
+
+const CANDIDATE_REVIEW_DAYS = 30;
+const CANDIDATE_MIN_OUTLETS = 3;
+
+/** Unknown candidates due a (re)check that pass rules 1, 2, 4 and 5 of spec
+ * 3.5, never-checked first, then the newest sighting; at most 40. A
+ * candidate's outlets are its source_names, because candidate_articles has
+ * no links before migration 013. */
+async function selectCandidateBatch(sql: Sql, now: Date): Promise<FameCheckCandidate[]> {
+  const retryCut = new Date(now.getTime() - UNKNOWN_RETRY_HOURS * 3600_000).toISOString();
+  const firstSeenCut = new Date(now.getTime() - CANDIDATE_REVIEW_DAYS * 86_400_000).toISOString();
+  const rows = await sql`
+    SELECT name_norm, display_name, wiki_title, first_seen_at, cardinality(source_names) AS outlets
+    FROM entity_candidates
+    WHERE fame = 'unknown'
+      AND (fame_checked_at IS NULL OR fame_checked_at < ${retryCut}::timestamptz)
+      AND first_seen_at >= ${firstSeenCut}::timestamptz
+      AND cardinality(source_names) >= ${CANDIDATE_MIN_OUTLETS}
+    ORDER BY (fame_checked_at IS NULL) DESC, last_seen_at DESC
+  `;
+  if (rows.length === 0) return [];
+  const entityRows = await sql`SELECT canonical_name FROM entities`;
+  const entityNames = new Set(entityRows.map((row) => fold(String(row.canonical_name))));
+  const passes = (row: SqlRow) =>
+    passesReviewBasics(
+      { kind: "candidate", name: String(row.display_name), fame: "unknown", firstSeenAt: new Date(String(row.first_seen_at)),
+        outlets: Number(row.outlets), returnedAt: null },
+      entityNames,
+      now,
+    );
+  return rows.filter(passes).slice(0, BATCH_LIMIT).map((row) => ({
+    nameNorm: String(row.name_norm),
+    lookupName: String(row.wiki_title ?? row.display_name),
+  }));
+}
+
+async function stampCandidate(sql: Sql, nameNorm: string, now: Date): Promise<void> {
+  await sql`UPDATE entity_candidates SET fame_checked_at = ${now.toISOString()}::timestamptz WHERE name_norm = ${nameNorm}`;
+}
+
+/** One candidate's lookup and write. A failed lookup or a throw stamps only
+ * fame_checked_at, so the candidate retries after 6 hours. A lookup with no
+ * match keeps the stored wiki_title. */
+export async function checkCandidateFame(
+  sql: Sql,
+  candidate: FameCheckCandidate,
+  now: Date,
+  batchMatch?: EntityDetails,
+): Promise<FameCheckOutcome> {
+  try {
+    const result = batchMatch ? await lookupFameFromMatch(batchMatch, now) : await lookupWikidataFame(candidate.lookupName, now);
+    if (!result.ok) {
+      await stampCandidate(sql, candidate.nameNorm, now);
+      return { outcome: "failure", reason: result.reason };
+    }
+    const { matched, sitelinks, medianMonthlyPageviews, wikiTitle } = result.lookup;
+    const fame = computeWikiFameVerdict({ matched, sitelinks, medianMonthlyPageviews });
+    await sql`
+      UPDATE entity_candidates
+      SET fame = ${fame}, wiki_title = COALESCE(${wikiTitle}, wiki_title),
+          wiki_pageviews_monthly = ${medianMonthlyPageviews}, fame_checked_at = ${now.toISOString()}::timestamptz
+      WHERE name_norm = ${candidate.nameNorm}
+    `;
+    return { outcome: "success" };
+  } catch (err) {
+    const { reason, sample } = describeException(err);
+    console.error(`[fame-sweep] candidate check threw name=${JSON.stringify(candidate.nameNorm)}`, err);
+    await stampCandidate(sql, candidate.nameNorm, now);
+    return { outcome: "failure", reason, sample };
+  }
+}
+
+/** Checks up to 40 unknown candidates, the same way runFameSweep checks
+ * entities, so To review holds only names Wikipedia does not know well. */
+export async function runCandidateFameSweep(sql: Sql, now: Date, deadline: number): Promise<FameSweepStats> {
+  const batch = await selectCandidateBatch(sql, now);
+  const start = await resolveBatch(batch.map((candidate) => candidate.lookupName));
+  if (!start.ok) return start.stats;
+  const check = (candidate: FameCheckCandidate) => checkCandidateFame(sql, candidate, now, start.matches.get(candidate.lookupName));
+  return sweepChunks(batch, check, deadline);
 }

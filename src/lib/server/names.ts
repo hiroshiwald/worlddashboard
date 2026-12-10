@@ -228,6 +228,59 @@ export async function separateEntities(sql: Sql, id: number, fromId: number, und
   return { ok: true };
 }
 
+// ---- To review (spec 3.5) ----
+
+const ROMAN_NUMERAL = /^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/;
+const EDGE_ARTICLES = new Set(["the", "a", "an"]);
+const QUESTION_WORDS = new Set(["why", "what", "how", "who", "when", "where", "which"]);
+const PUNCTUATION_AT_EDGE = /^[-–—:,]|[-–—:,]$/u;
+const BROKEN_END = /(&|\(|['’]s|s['’])$/iu;
+const REVIEW_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REVIEW_OUTLETS = 3;
+
+/** Pure. A piece of a name that the extractor cut wrong ("China -",
+ * "Why Trump", "VI", "China's"). Punctuation rules read the raw name,
+ * word rules read fold(name). */
+export function isFragment(name: string): boolean {
+  const trimmed = name.trim();
+  if (trimmed !== "" && ROMAN_NUMERAL.test(trimmed)) return true;
+  if (PUNCTUATION_AT_EDGE.test(trimmed) || BROKEN_END.test(trimmed)) return true;
+  const words = fold(trimmed).split(" ").filter((w) => w !== "");
+  if (words.length === 0) return true;
+  if (words.length === 1 && words[0].length <= 2) return true;
+  if (EDGE_ARTICLES.has(words[0]) || EDGE_ARTICLES.has(words[words.length - 1])) return true;
+  return QUESTION_WORDS.has(words[0]);
+}
+
+export interface ReviewInput {
+  kind: "candidate" | "entity";
+  name: string;
+  fame: string;
+  firstSeenAt: Date;
+  outlets: number;
+  /** Set on an entity that came back from a snooze. */
+  returnedAt: Date | null;
+}
+
+/** Pure. Rules 1, 2, 4 and 5 of spec 3.5: the ones the candidate fame check
+ * applies before it spends a lookup. entityNames holds fold() of every
+ * entity's canonical name. */
+export function passesReviewBasics(row: ReviewInput, entityNames: Set<string>, now: Date): boolean {
+  if (isFragment(row.name)) return false;
+  if (row.kind === "candidate" && entityNames.has(fold(row.name))) return false;
+  if (row.firstSeenAt.getTime() < now.getTime() - REVIEW_DAYS * DAY_MS) return false;
+  return row.outlets >= REVIEW_OUTLETS;
+}
+
+/** Pure. A candidate, or an unmerged entity with no level, is in To review
+ * when it passes every rule of spec 3.5. A returned entity skips them. */
+export function isReviewable(row: ReviewInput, entityNames: Set<string>, now: Date): boolean {
+  if (row.kind === "entity" && row.returnedAt !== null) return true;
+  if (row.fame !== "not_famous") return false;
+  return passesReviewBasics(row, entityNames, now);
+}
+
 // ---- Same-as suggestion (spec 3.6) ----
 
 /** fold(text) of spec 1.3: accents and case folded, punctuation as spaces. */
