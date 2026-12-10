@@ -67,47 +67,39 @@ A visitor who is not logged in sees the lists, but no buttons, no checkboxes and
 
 ## 2. What you must do to go live
 
-There are 6 steps. Do them in this order. Steps 1 to 3 take about 20 minutes.
+There are 6 steps. Do them in this order. Steps 1 to 3 take about 15 minutes.
 
-Two services run the site. **Neon** keeps the data: this is the database. **Vercel** shows the website. You also use **GitHub**, where the code is kept. When you click "Merge" on GitHub, Vercel updates the website by itself.
+Two services run the site. **Neon** keeps the data: this is the database. **Vercel** shows the website. The code is kept on **GitHub**.
 
-### Step 1: Ask GitHub to check the new code (on GitHub)
+### Step 1: Add the new storage places to the database (in Neon)
 
-This step changes nothing on the website. It runs the automatic tests on the new code.
-
-1. Open https://github.com/hiroshiwald/worlddashboard/compare/main...claude/sharp-bell-cmvmm8 and log in to GitHub if it asks.
-2. Click the green button "Create pull request". A form opens. Click "Create pull request" again, at the bottom of the form.
-3. Wait a few minutes. Near the bottom of the page, a green tick shows when the tests pass. Keep this page open. Do not open the "Visit Preview" link or any other Vercel link on this page: the preview runs the new code on your data before the database is ready.
-4. If a red cross shows, stop. Send the page link to a Claude Code session. Do not do step 2.
-
-### Step 2: Add the new storage places to the database (in Neon)
-
-The new screen saves your choices (Watch, Snooze and the others) in places that the database does not have yet. This step adds them. The website keeps working during this step.
+The new screen saves your choices (Watch, Snooze and the others) in places that the database does not have yet. This step adds them. The website keeps working during this step. If you run this step two times, the second run changes nothing.
 
 1. In a new browser tab, open https://console.neon.tech and log in.
    If you do not know your Neon login, open https://vercel.com, open the worlddashboard project and click "Storage". If the database shows there, click it, then click "Open in Neon".
-2. Click the project of the site. Then click "SQL Editor" in the menu on the left. You see a large empty text box and a "Run" button.
-3. In a new browser tab, open https://github.com/hiroshiwald/worlddashboard/blob/claude/sharp-bell-cmvmm8/migrations/013_entity_decisions.sql
-4. Above the text, on the right, click the button with two small squares ("Copy raw file"). This copies the whole text.
-5. Go back to the Neon tab. Click in the text box and paste (Ctrl+V on Windows, Cmd+V on a Mac).
-6. Click at the very end of the pasted text, press Enter, and paste this line too. It records that the update is done:
+2. Click the project of the site. Then click "SQL Editor" in the menu on the left. You see a large text box and a "Run" button.
+3. Click in the text box. Delete all text in it: press Ctrl+A (Cmd+A on a Mac), then press Delete.
+4. In a new browser tab, open https://github.com/hiroshiwald/worlddashboard/blob/claude/sharp-bell-cmvmm8/migrations/013_entity_decisions.sql
+5. Above the text, on the right, click the button with two small squares ("Copy raw file"). This copies the whole text.
+6. Go back to the Neon tab. Click in the empty text box and paste (Ctrl+V on Windows, Cmd+V on a Mac). The text starts with "-- Entities tab decisions", and its last line starts with "WHERE canonical_name = 'Belgium'".
+7. Make sure that no text is highlighted. Then click "Run".
+8. If a red error shows, take a screenshot of the whole Neon page and send it to a Claude Code session. If no red error shows, send this to a Claude Code session: "Neon done. Check the database and put the new screen live, as docs/entities-build-report.md section 2 step 2 says."
 
-   ```sql
-   INSERT INTO schema_migrations (version, applied_at) VALUES ('013_entity_decisions.sql', now());
-   ```
+From the moment you click "Run" until you see the new screen in step 3, do not click any button on the site: the old screen saves its clicks in places that the new screen does not read.
 
-7. Click "Run".
-8. If a red error shows, stop. Do not click "Run" again. Send the error text to a Claude Code session. If no red error shows, go to step 3 at once.
+### Step 2: Put the new screen on the website (a Claude Code session does this)
 
-### Step 3: Put the new screen on the website (on GitHub)
+The session checks that the database has the new storage places, then tells Vercel to show the new code.
 
-Do this step right after step 2. From the moment you click "Run" in step 2 until you see the new screen in item 5 below, do not click any button on the site: the old screen saves its clicks in places that the new screen does not read.
+For the session:
+1. Find the newest READY production deployment of main (`list_deployments`). Fetch `/api/names` and `/api/entities/merges` on its own URL with `web_fetch_vercel_url`. Every deployment uses the production database. Both must answer 200. A 500 with `column "attention" does not exist` in the runtime logs means that the owner ran the text in another database: ask for a screenshot of the Neon SQL Editor that shows the names of the branch and the database.
+2. Promote that deployment (`request_promote`). An Instant Rollback on Dec 10 turned off the automatic promotion of new deployments of main, so a merge alone does not change the live site.
+3. Check that `/api/names`, `/api/feed` and `/api/entities/merges` on https://worlddashboard.vercel.app answer 200, and that the runtime logs show no new errors.
 
-1. Go back to the GitHub page of step 1.
-2. Click "Merge pull request", then "Confirm merge".
-3. Wait about 5 minutes. Vercel updates the website by itself.
-4. Open https://worlddashboard.vercel.app. If you see "Admin login" at the top right, click it, type your admin password and click "Log in".
-5. Click "Entities". You see the new screen with To review, My list, Snoozed, Ignored and Duplicates.
+### Step 3: Open the new screen
+
+1. Open https://worlddashboard.vercel.app. If you see "Admin login" at the top right, click it, type your admin password and click "Log in".
+2. Click "Entities". You see the new screen with To review, My list, Snoozed, Ignored and Duplicates.
 
 ### Step 4: Check the other names of each name (a spreadsheet)
 
@@ -118,7 +110,7 @@ Some names hold another name by mistake, and some things have two entries. Do th
    - **Combine**: the two names are one thing, for example "Fed" and "Federal Reserve". Count them together.
    - **Remove**: the other name belongs to another thing, for example "Hezbollah" as another name of "Lebanon". Take it away.
    - **Keep**: the other name is right. Change nothing.
-3. Send the spreadsheet back to the session with: "Apply my marks." It can give you one more text to paste in Neon, as in step 2.
+3. Send the spreadsheet back to the session with: "Apply my marks." It can give you one more text to paste in Neon, as in step 1.
 
 For the session: run `node scripts/alias-review.mjs https://worlddashboard.vercel.app`. It only reads the site and writes `alias-review.csv`. If the network blocks the site, ask to allow worlddashboard.vercel.app. To apply the marks, follow `docs/entities-spec.md` section 6.3.
 

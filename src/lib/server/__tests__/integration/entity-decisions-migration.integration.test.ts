@@ -79,6 +79,29 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     expect(belgium.not_aliases).toEqual(["Brussels"]);
   });
 
+  it("changes nothing on a second run, also after the app set levels, merges and No decisions", async () => {
+    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
+    await insertEntity("Belgium", { aliases: ["Brussels", "Kingdom of Belgium"] });
+    await insertEntity("Fed", { aliases: ["Russia"], wikiTitle: "Russia" });
+    await insertEntity("Watched", { followed: true });
+    await insertEntity("Member", {});
+    await applyMigrations(pool!, only013);
+    await sql!`UPDATE entities SET attention = 'priority' WHERE canonical_name = 'Watched'`;
+    await sql!`UPDATE entities SET aliases = ARRAY['Federal Reserve'], wiki_title = 'Federal Reserve' WHERE canonical_name = 'Fed'`;
+    await sql!`
+      UPDATE entities SET status = 'dismissed', merged_into = (SELECT id FROM entities WHERE canonical_name = 'Watched')
+      WHERE canonical_name = 'Member'
+    `;
+    const first = await sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`;
+
+    await applyMigrations(pool!, only013);
+
+    expect(await sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`).toEqual(first);
+    expect((await entity("Palestine")).not_aliases).toEqual(["Gaza", "West Bank", "Hamas"]);
+    expect((await entity("Fed")).aliases).toEqual(["Federal Reserve"]);
+    expect((await entity("Member")).attention).toBeNull();
+  });
+
   it("accepts the event type and cascades candidate_articles and merged_links deletes", async () => {
     await applyMigrations(pool!, only013);
     await sql!`INSERT INTO entities (canonical_name, type) VALUES ('Airshow China', 'event')`;
