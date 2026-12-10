@@ -1,0 +1,575 @@
+{
+  "capturedAt": "2026-12-09T22:30:25Z",
+  "note": "The system deletes articles 30 days after they arrive, so this file keeps the order in which outlets first named each name; firstArticleAt is the publish time, or the arrival time when the outlet gives none.",
+  "names": [
+    {
+      "name": "Ulrich Siegmund",
+      "outlets": [
+        {
+          "outlet": "Die Zeit",
+          "firstArticleAt": "2026-11-19T10:56:46Z",
+          "headline": "Ulrich Siegmund: AfD considers earlier minister-president election in Saxony-Anhalt",
+          "link": "https://news.google.com/rss/articles/CBMiuwFBVV95cUxQQUpwOUZUWHVhVnJyV3JpbHNLdWM4YmlwcjBFU2RDSTVVX0dNME5LVzU4djdZVkFEU1RCemJTNWplVUdrLU84cTFfRTRnQjZkRG54bk9zNmtyNGRyMEk0QVVCNHlDUmhmSlo2YTduY2VrSU1rRl9uNG5jbnpZcFpjY2tkWkxIRHNId3pJUkU3alJqeW85ME9FRTI4ZTV3emZmbVh3bzEyV1VCN05WUnpmN2FFOWdsTEg0OHN3?oc=5"
+        },
+        {
+          "outlet": "Bild",
+          "firstArticleAt": "2026-11-19T11:09:57Z",
+          "headline": "Ulrich Siegmund: Ministerpräsidentenwahl schon am 8. Dezember",
+          "link": "https://news.google.com/rss/articles/CBMivAFBVV95cUxORjVhVGNhak9jbGpES1BuVVp4VzItTm94MUU3cmhlbEFLSHA1dzFaTVV4a2VCZFN1QXpYaGw4XzVBd0M2amVCMmhzWjVPWFhoanV2WmNaMW1KcVMybG9mckw4UmQ5bXBCSG9YcnV3dDlfQ2hLMkJSUWE5LVZsREgzSzlmMEYtMnRxYmFFWU1lRXM3azd5YWNRMFFmWUYtSTRRdGN4Wm43c0xKU2ItSGpjbGhucHJuY0czY0lkbw?oc=5"
+        },
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-11-20T09:40:00Z",
+          "headline": "Everyone Against The AfD? CDU Considers 'All-Party' Government To Stop Right-Wing Ruling Saxony-Anhalt",
+          "link": "https://www.zerohedge.com/markets/everyone-against-afd-cdu-considers-all-party-government-stop-afd-ruling-saxony-anhalt"
+        },
+        {
+          "outlet": "DW News",
+          "firstArticleAt": "2026-12-05T10:23:00Z",
+          "headline": "Abstentions could boost far-right AfD into Saxony-Anhalt's government",
+          "link": "https://www.dw.com/en/abstentions-could-boost-far-right-afd-into-saxony-anhalt-s-government/a-80145120?maca=en-rss-en-all-1573-rdf"
+        },
+        {
+          "outlet": "NPR - World",
+          "firstArticleAt": "2026-12-07T15:38:13Z",
+          "headline": "As Germany's far-right AfD prepares to govern its first state, resistance is growing",
+          "link": "https://www.npr.org/2026/12/07/g-s1-156830/germany-afd-saxony-anhalt-ulrich-siegmund"
+        },
+        {
+          "outlet": "New York Times - World",
+          "firstArticleAt": "2026-12-08T08:29:38Z",
+          "headline": "Who is Ulrich Siegmund?",
+          "link": "https://www.nytimes.com/live/2026/12/08/world/germany-afd-far-right/ulrich-siegmund-saxony-anhalt"
+        },
+        {
+          "outlet": "South China Morning Post",
+          "firstArticleAt": "2026-12-08T10:50:15Z",
+          "headline": "Germany elects first far-right state premier since World War II in AfD coup",
+          "link": "https://www.scmp.com/news/world/europe/article/3377311/far-right-afd-loses-first-round-vote-premier-east-german-state"
+        },
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-12-08T10:54:55Z",
+          "headline": "Who is Ulrich Siegmund, the man at the forefront of Germany's far-right surge",
+          "link": "https://www.france24.com/en/video/20261208-who-is-ulrich-siegmund-the-man-at-the-forefront-of-germany-s-far-right-surge"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-12-08T11:00:24Z",
+          "headline": "AfD loses first vote to put far-right party in control of German state",
+          "link": "https://www.aljazeera.com/news/2026/12/8/afd-loses-first-vote-to-put-far-right-party-in-control-of-german-state?traffic_source=rss"
+        },
+        {
+          "outlet": "Corriere della Sera",
+          "firstArticleAt": "2026-12-08T11:50:52Z",
+          "headline": "Sassonia, Ulrich Siegmund eletto al secondo scrutinio: è il primo governatore di AfD in Germania",
+          "link": "https://news.google.com/rss/articles/CBMikAJBVV95cUxOSk44b2R3SkZoYWdjbjA3YnloVUl2S1l0dW1vMHJTNW55MVdrc0plY0lVZURvdzRydzNRX3JLekhoSzBYQ1I2QU5HazB4R01zMGw0TDc1TzUyVl91Y2Q1NnhWTXRlZ0hHYU5STTBKU2wwS01LQlk2WmFmWUpWeUVueXpuNmFIdWR6NlQ2Q0c5UEpubkc2dVpGTXUwMjdnaVhZcDRGR08tdVlxU3piYXBaM0NUTXhmYTlLdzZST1JlaVlqSU9kOUJpbS1NaEFyanhKazFFcWI3YUpGdkpndVo5dWRudko3OFM4MHBqYTY1UUF6RXNwYmdNLXBTSGY4WXo2ODRtVE14UVpRd0pfLWM2a9IBlgJBVV95cUxQTDJRVEdfcVNmNnd1NjVKU0h0TGVxQkpDZ1VIdHhqS0Z4Q0Q5ZXJvM2hodjRhU3ZPSlhROTlTRmJhVHl0NnhrM3ZpTTFBZmpnWUhEdXlFRXNVbTV4NlJLd0owNWhCNl9QdEtlYWVUeHZIOW9LUXU3WEl3UmZxR3NvRmUwRkJ4UFF5Zm1GdU94aVYwQ1p5c3lnWExib0Y3YUZaVUF5WjRLM3N2aUh4NjZUcG1Vd3dHZV9SY2djcFNnb085dENYajdDRjgyMHM5a3pVZnhxOGVLYUdZaEpta0hYNnVaQ1Q1eWZxT3ROTWU0NnZnWmNWdWc5YVUtQ29kcEtiOTNwTXBNcHZqNFFqNzhFaG8wbWxpQQ?oc=5"
+        },
+        {
+          "outlet": "TVN24",
+          "firstArticleAt": "2026-12-08T12:11:59Z",
+          "headline": "Niemcy. Parlament Saksonii-Anhaltu wybrał premiera. To Ulrich Siegmund z AfD",
+          "link": "https://news.google.com/rss/articles/CBMiqwFBVV95cUxPTlhrT0N6RWRwN2RPVkMwTnc0Tl9LRkpKOFU5QU5nUENKZFdrRFUzQTMzWVhOWmlQcGJ2Y1A4SjJaSDZobk0teFUxNVNFUFNLZmJBYjJNNjJXWEphUVJCNko4NVNlWmt5MnNVZ0hLR09MMjU4SjMyc0tLWHRwLTgtRE5XSjlGUWFHdFlIaHJhR2VHRFJJUUFQeXR2c0N5cS1vNzAyZ2dXX1NuM0k?oc=5"
+        },
+        {
+          "outlet": "Washington Post - World",
+          "firstArticleAt": "2026-12-08T12:48:04Z",
+          "headline": "In far-right breakthrough, Germany’s AfD wins control of a regional government",
+          "link": "https://www.washingtonpost.com/world/2026/12/08/far-right-breakthrough-germanys-afd-wins-control-regional-government/"
+        },
+        {
+          "outlet": "RT (Russia Today)",
+          "firstArticleAt": "2026-12-08T14:25:48Z",
+          "headline": "Right-wing party celebrates ‘historic’ win in Germany",
+          "link": "https://rt-english.com/news/649816-right-wing-party-celebrates-historic-win-germany/?utm_source=rss&utm_medium=rss&utm_campaign=RSS"
+        },
+        {
+          "outlet": "TASS (Russian News Agency)",
+          "firstArticleAt": "2026-12-08T20:32:25Z",
+          "headline": "AfD member’s election as Saxony-Anhalt premier causes panic in Berlin — Russian MP",
+          "link": "https://tass.com/politics/2231551"
+        },
+        {
+          "outlet": "BBC Mundo",
+          "firstArticleAt": "2026-12-08T21:12:06Z",
+          "headline": "Who is Ulrich Siegmund, the first far-right politician to govern a German state since 1945",
+          "link": "https://news.google.com/rss/articles/CBMiXEFVX3lxTE82UWtTcGdtdUxfRE13Q3JaTk5zOFNyLTlFQXNLeTRjSFk2LVFjNmhScW1QMXZPZWZNbGlLekEwTzRFT0J0cUdsdTMzRUFjZjIzdXN6UkZXM0pWTnZR0gFiQVVfeXFMT1BqejJYekZfUWcwV2puMTdLQUJqR2RqN21oNmpxdHpVWU5uS3p1THpCYVZSbExyVzcxTzZndFVxdjZhREhka0MwdDFBMTcyNGpaZmVnY3lubkVWMm1WbUMwM0E?oc=5"
+        }
+      ]
+    },
+    {
+      "name": "Reko Diq",
+      "outlets": [
+        {
+          "outlet": "Seeking Alpha",
+          "firstArticleAt": "2026-12-04T23:06:05Z",
+          "headline": "Barrick reports 'attack' at Reko Diq copper project in Pakistan (B:NYSE)",
+          "link": "https://news.google.com/rss/articles/CBMioAFBVV95cUxNV1paY3B6QVhmcDV2emNKS1l3QUlsQWVYckF2SGJST25YNU5TUWlvWEhsR0FtWXduYnh3eU1KRnZaZmsxRDR4MUlSUkFmeTlOWGFLNnBDSHFWNkhtZEJSMnR5bVVGTDRfby1QRlF5SmJlbjJpVTFxeXM3MDBveUhfTFpTLXgtQldTLXJpOE5hWm1OYlZQOVY1c1E4dG13LXhN?oc=5"
+        },
+        {
+          "outlet": "Mining.com",
+          "firstArticleAt": "2026-12-04T23:48:45Z",
+          "headline": "Militants attack Barrick Mining’s Reko Diq project in Pakistan",
+          "link": "https://news.google.com/rss/articles/CBMijgFBVV95cUxQeVNNNXFrSEV3ZGlIWk5LUG9pWEZpZllkMFU1Um0xVlVXVFhJV0d2SlpHUVhTZDUzaFVSQ0x2cUh2UUx5dllqeDljRmpBaTlITHk1WTB6anFHSERqZkx5ckU2RDFEVDBqSU9URW1lMUVRUXdBSG1EenI1WHBZOTFndzh3UlE3YnA3R1AzZmhB?oc=5"
+        },
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-12-05T06:12:11Z",
+          "headline": "At least 30 hostages taken at Canadian-run Reko Diq copper-gold mine in Pakistan",
+          "link": "https://www.france24.com/en/asia-pacific/20261205-at-least-30-hostages-taken-at-canadian-run-reko-diq-copper-gold-mine-in-pakistan"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-12-05T08:10:36Z",
+          "headline": "Five killed and foreign hostages seized in militant attack on Pakistan mine",
+          "link": "https://www.bbc.co.uk/news/articles/cm782xw1dw56o?at_medium=RSS&amp;at_campaign=rss"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-12-05T08:27:25Z",
+          "headline": "Baloch separatists take hostages from Reko Diq copper mine in Pakistan",
+          "link": "https://www.aljazeera.com/video/newsfeed/2026/12/5/5-12-sv-baloch-separatists-take-miners-hostage-pakistan-riqo-diq?traffic_source=rss"
+        },
+        {
+          "outlet": "Die Zeit",
+          "firstArticleAt": "2026-12-05T09:42:11Z",
+          "headline": "Angriff auf Reko Diq: Geiselnahme mit mehreren Toten an Kupfermine in Pakistan",
+          "link": "https://news.google.com/rss/articles/CBMipAFBVV95cUxPMG5XdmQwMTlYbEZQVlZXc2MzcnNyVDM1bEhlZWxNMnpMYmJBTE5CdGVpNHJaWGR5NGpydkdPTzJtVU9tQkE0NURDbHViWVFQSDdXckRGeE9pVDVsc3JTME9wY0pXUXkyeDNHOS1GSTVlV1ZqTWJRV0NLd1lwU0NlTUNrUjdVcHUzcVFWdlgxSUo4MVlRcE1LZ183Sm9vOGVOZnlWbQ?oc=5"
+        },
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-12-06T01:00:00Z",
+          "headline": "Far-Left Terror Attack Hits Barrick's Giant Copper-Gold Mine In Pakistan; Australian, Two South Africans Among Eight Killed",
+          "link": "https://www.zerohedge.com/commodities/far-left-terror-attack-hits-barricks-giant-copper-gold-mine-pakistan-australian-two"
+        },
+        {
+          "outlet": "NPR - World",
+          "firstArticleAt": "2026-12-06T08:53:14Z",
+          "headline": "Canada's Barrick suspends Pakistan mining operations after militants kill 8",
+          "link": "https://www.npr.org/2026/12/06/g-s1-157719/canadas-barrick-suspends-pakistan-mining-operations-after-militants-kill-8"
+        },
+        {
+          "outlet": "The Diplomat",
+          "firstArticleAt": "2026-12-07T11:49:00Z",
+          "headline": "The Reko Diq Attack and Pakistan’s Evolving Security Landscape",
+          "link": "https://thediplomat.com/2026/12/the-reko-diq-attack-and-pakistans-evolving-security-landscape/"
+        },
+        {
+          "outlet": "RT (Russia Today)",
+          "firstArticleAt": "2026-12-07T12:13:47Z",
+          "headline": "Three foreigners killed in militant attack on Canadian-run mine in Pakistan",
+          "link": "https://rt-english.com/news/649780-pakistan-reko-diq-attack/?utm_source=rss&utm_medium=rss&utm_campaign=RSS"
+        },
+        {
+          "outlet": "New York Times - World",
+          "firstArticleAt": "2026-12-08T05:01:08Z",
+          "headline": "Can Pakistan Deliver on Its Pledge to Protect a Crucial Industry?",
+          "link": "https://www.nytimes.com/2026/12/08/world/asia/pakistan-attack-reko-diq-mine.html"
+        }
+      ]
+    },
+    {
+      "name": "Liang Jie Cai",
+      "outlets": [
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-12-06T15:40:00Z",
+          "headline": "10,000 March For \"Asian Lives Matter\" After 12yo Thug Curb Stomps Brooklyn Chef To Death",
+          "link": "https://www.zerohedge.com/political/10000-march-asian-lives-matter-after-12yo-thug-curb-stomps-brooklyn-chef-death-sparking"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-12-06T16:45:33Z",
+          "headline": "New Yorkers march to honour immigrant chef killed in subway attack",
+          "link": "https://www.bbc.co.uk/news/articles/cr782l5pwg94o?at_medium=RSS&amp;at_campaign=rss"
+        },
+        {
+          "outlet": "The Hill",
+          "firstArticleAt": "2026-12-07T16:51:00Z",
+          "headline": "Trump grants visas to family of Liang Jie Cai at Mamdani's request",
+          "link": "https://news.google.com/rss/articles/CBMikwFBVV95cUxPTklOOFBTMlBHUWJCYlN4dW5nQVg1dFVpVktvLUlUcmJBZm5fTUY1bThyNVhRYmRTdGtzUS0tb2RzRllRT2ZlSmJZd1RXMmVfeDEwZUxqeG44MkFCYl9VS29WWXNnb2M2Mk0wZkM0NUtDSE5WbWVtdXJNZ2Q1MDdWdGctR2oyYVlCUTYxcDdfTUxJM1nSAZgBQVVfeXFMT0t4NGpYNHVLVDJfUzhtT0pVMlkwYm9iQ2FLNVVXUkNRQnpYMW5hTUlsckZlRkwyeVF5UFRuQ0ZfelBrOFA4Q2NqQ000UWFROG1EUHNGY01ZaGNvTldGSDRTTkwzV0NPNXR2X0RWOGl6Umg2ZFV0MjFNcU94M2VJYmlWdTBIU0o3UkJLN19sUEl5Yl9UaDlodVU?oc=5"
+        },
+        {
+          "outlet": "DW News",
+          "firstArticleAt": "2026-12-07T17:27:00Z",
+          "headline": "China condemns killing of immigrant chef Liang Jie Cai in New York",
+          "link": "https://www.dw.com/en/china-condemns-killing-of-immigrant-chef-liang-jie-cai-in-new-york/a-80161349?maca=en-rss-en-all-1573-rdf"
+        },
+        {
+          "outlet": "Sky News - World",
+          "firstArticleAt": "2026-12-07T21:57:00Z",
+          "headline": "Teen charged with murder as killing of chef sparks outrage",
+          "link": "https://news.sky.com/story/boy-17-indicted-over-killing-of-chinese-chef-after-thousands-strong-protest-and-donald-trumps-offer-to-nyc-13621360"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-12-08T22:38:48Z",
+          "headline": "National Guard patrols added to NYC subway after Chinese man fatally beaten",
+          "link": "https://www.aljazeera.com/news/2026/12/8/national-guard-patrols-added-to-nyc-subway-after-chinese-man-fatally-beaten?traffic_source=rss"
+        },
+        {
+          "outlet": "The Intercept",
+          "firstArticleAt": "2026-12-09T18:54:47Z",
+          "headline": "Violent Youth Crime Is Up in NYC. More Cops Haven’t Solved It.",
+          "link": "https://theintercept.com/2026/12/09/youth-crime-killing-nyc-liang-jie-cai-omari-harrell/"
+        }
+      ]
+    },
+    {
+      "name": "Mikhail Akinchenko",
+      "outlets": [
+        {
+          "outlet": "The Moscow Times",
+          "firstArticleAt": "2026-12-03T09:47:36Z",
+          "headline": "Russian State TV Journalist Detained in United States, Embassy Says",
+          "link": "https://www.themoscowtimes.com/2026/12/03/russian-state-tv-journalist-detained-in-united-states-embassy-says-a812438"
+        },
+        {
+          "outlet": "TASS (Russian News Agency)",
+          "firstArticleAt": "2026-12-03T17:45:26Z",
+          "headline": "US media reaction to Akinchenko’s detention to become litmus test, Russian Embassy says",
+          "link": "https://tass.com/politics/2229237"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-12-04T03:27:17Z",
+          "headline": "Moscow warns of reciprocal action unless US frees Russian reporter",
+          "link": "https://www.aljazeera.com/news/2026/12/4/russia-warns-of-reciprocal-action-unless-us-frees-state-run-reporter?traffic_source=rss"
+        },
+        {
+          "outlet": "Washington Post - World",
+          "firstArticleAt": "2026-12-04T13:14:59Z",
+          "headline": "Moscow threatens retaliation after U.S. arrests Russian journalist",
+          "link": "https://www.washingtonpost.com/world/2026/12/04/russia-threatens-retaliation-after-us-arrests-journalist-mikhail-akinchenko/"
+        }
+      ]
+    },
+    {
+      "name": "Tim Teter",
+      "outlets": [
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-11-14T00:15:00Z",
+          "headline": "\"He Wants This To Go Fast\": Nvidia's Top Lawyer Kept Name-Dropping Trump To Strong-Arm Regulators, According To Report",
+          "link": "https://www.zerohedge.com/ai/he-wants-go-fast-nvidias-top-lawyer-kept-name-dropping-trump-strong-arm-regulators-china-chip"
+        },
+        {
+          "outlet": "South China Morning Post",
+          "firstArticleAt": "2026-11-17T16:51:00Z",
+          "headline": "Jensen Huang agrees to face Congress over Nvidia scandal",
+          "link": "https://www.scmp.com/news/us/economy-trade-business/article/3374798/jensen-huang-agrees-face-congress-over-nvidia-scandal"
+        },
+        {
+          "outlet": "The Guardian - World",
+          "firstArticleAt": "2026-11-17T17:58:05Z",
+          "headline": "Jensen Huang to testify before Congress on ‘potential breach of national security’",
+          "link": "https://www.theguardian.com/technology/2026/nov/17/jensen-huang-testify-congress-nvidia-affair-spy"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-12-03T04:54:52Z",
+          "headline": "Nvidia’s top lawyer contradicted CEO Huang in testimony, US lawmakers say",
+          "link": "https://www.aljazeera.com/economy/2026/12/3/nvidias-top-lawyer-contradicted-ceo-huang-in-testimony-us-lawmakers-say?traffic_source=rss"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-12-08T01:09:29Z",
+          "headline": "'Not good' - Nvidia's top lawyer details finding out about Jensen Huang's affair with alleged spy",
+          "link": "https://www.bbc.co.uk/news/articles/cqpv9xw7dg8zo?at_medium=RSS&amp;at_campaign=rss"
+        }
+      ]
+    },
+    {
+      "name": "Hung Cao",
+      "outlets": [
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-11-17T20:57:56Z",
+          "headline": "US Navy chief says Iran war has put ‘strain’ on maritime forces",
+          "link": "https://www.aljazeera.com/news/2026/11/17/us-navy-chief-says-iran-war-has-put-strain-on-maritime-forces?traffic_source=rss"
+        },
+        {
+          "outlet": "South China Morning Post",
+          "firstArticleAt": "2026-11-17T21:48:26Z",
+          "headline": "US Navy chief urges US lawmakers to strengthen shipbuilding capacity to close gap on China",
+          "link": "https://www.scmp.com/news/us/diplomacy/article/3374804/us-navy-chief-urges-us-lawmakers-strengthen-shipbuilding-capacity-close-gap-china"
+        },
+        {
+          "outlet": "Defense News",
+          "firstArticleAt": "2026-11-18T00:58:34Z",
+          "headline": "Acting Navy Secretary Hung Cao faces transparency questions in Senate confirmation hearing",
+          "link": "https://www.defensenews.com/video/2026/11/17/acting-navy-secretary-hung-cao-faces-transparency-questions-in-senate-confirmation-hearing/"
+        },
+        {
+          "outlet": "Military Times",
+          "firstArticleAt": "2026-11-18T00:58:34Z",
+          "headline": "Acting Navy Secretary Hung Cao faces transparency questions in Senate confirmation hearing",
+          "link": "https://news.google.com/rss/articles/CBMi1AFBVV95cUxPeG50S2RkOVh6U3RjS0lkVnc0OHZzeFZ5S3VqMEV3V01zVFIzYnJnay1iaUhQOHJnUDlPcGYzOEVCS0JsN0RYc1Z2aHZBaV9YTk9pMjEyVUxqV19tZ2NoM3hHNHJNNl95MzJmMnNNVkNjaWgtazBxSXZRVzkzT3VPa1JKNVVoMllvcEpadXFpNmpTNEtuWldZNHcwRm1zdUpNcHNtM00xdE5yNWpQelRuQTVHRmRCZU9NMGw5UzdGV3NaS3U0VU1rUTEtblp6OUNITVcteQ?oc=5"
+        },
+        {
+          "outlet": "RT (Russia Today)",
+          "firstArticleAt": "2026-11-18T15:01:45Z",
+          "headline": "US Navy fired ‘expired’ munitions in Iran war – senior official",
+          "link": "https://rt-english.com/news/649008-pentagon-expired-munitions-iran/?utm_source=rss&utm_medium=rss&utm_campaign=RSS"
+        },
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-11-18T18:00:00Z",
+          "headline": "Destroyer Deployments Will Stretch To Nearly A Year, Navy Chief Tells Stunned Military Families",
+          "link": "https://www.zerohedge.com/geopolitical/destroyer-deployments-could-stretch-nearly-year-navy-chief-warns-military-families"
+        },
+        {
+          "outlet": "The Hill",
+          "firstArticleAt": "2026-12-03T11:00:00Z",
+          "headline": "Hung Cao advances, but confirmation hinges on Democratic support",
+          "link": "https://news.google.com/rss/articles/CBMigwFBVV95cUxQVkFaSkF6S2xvOVRnRXVESFUzbmViaWNmaTBreUFCWGhGTVBtU29oR1V4VkVhQUhVMkdPcmFEUzMybnVESUl6cEgwNGtObFRmcm1iQjFHQ2M5cjhhelhGUFRDcV9hSC1DM2FfT1FhMnRNeWdnbURnUUJ1VXlpSFdaV0JWdw?oc=5"
+        }
+      ]
+    },
+    {
+      "name": "Romano Floriani Mussolini",
+      "outlets": [
+        {
+          "outlet": "Corriere della Sera",
+          "firstArticleAt": "2026-12-06T17:47:34Z",
+          "headline": "Lazio-Atalanta, scores (Romano Floriani) Mussolini and the entire Curva Nord yells the surname: the video",
+          "link": "https://news.google.com/rss/articles/CBMi8wFBVV95cUxPNFNMaW1ITDlpTDJXTGVON1NYMDdZbzgtQmdjNnRzWjBPNjdZWV93cmltM1NNY0Z1VUlLUlN2a1Q0dnV4RG9hS0g5MWpQR2ljZW5VNXFmcDluenBrOHAyNzJzTERmMDVXMmhYemVtYmd6Uk9CenN5Q0lFMnVheVQ2OUVxeXZPM1pRQTRLUHdUUWZneDg5MURBQjRORUtMZmYzU3pOQTNxTUZ5WHc4VktWNXhDa2p3aXdTUDNBX2FtTVREbzBNWFh5TnA4cm15S1M1RDFHS09rdG5YaFJlT05HV1gwYjZOXzZBdFJyRGJXMDZWSTQ?oc=5"
+        },
+        {
+          "outlet": "Bild",
+          "firstArticleAt": "2026-12-07T07:28:37Z",
+          "headline": "Romano Floriani Mussolini: Tor löst Faschismus-Eklat bei Lazio Rom aus",
+          "link": "https://news.google.com/rss/articles/CBMiygFBVV95cUxOYWRGYWpXRlZyOVYtLXlPUFc5cC1oeWhXbmRiZFdMVzd1ZUVkaUdwN2hMc0psV05TSGVmeEtXN1I0REt1VVJEc3hBWXQyTW5UVFRXZWhkZTNtS3BHa255UWFVazVOUGJFcW11SlVFYWFVM0RWWlZwV2VVSHh1SW9ZblJyY2IwUE50UDNtMXpXZUs3dlc5M29fWHd6SmY4R1hicUZEUldHbC1JVUJJeG9sMjF2T3lYdTdZYWg4cEdCZE1uQXdWejM1bnR3?oc=5"
+        },
+        {
+          "outlet": "Washington Post - World",
+          "firstArticleAt": "2026-12-08T13:45:00Z",
+          "headline": "As Mussolini’s soccer-playing descendant scores, fans make apparent fascist salutes",
+          "link": "https://www.washingtonpost.com/world/2026/12/08/mussolinis-soccer-playing-descendant-scores-fans-make-apparent-fascist-salutes/"
+        }
+      ]
+    },
+    {
+      "name": "David Lisnard",
+      "outlets": [
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-11-23T15:24:22Z",
+          "headline": "Is Cannes mayor David Lisnard a dark horse for French presidential elections?",
+          "link": "https://www.france24.com/en/video/20261123-is-cannes-mayor-david-lisnard-a-dark-horse-for-french-presidential-elections"
+        },
+        {
+          "outlet": "Politico Europe",
+          "firstArticleAt": "2026-12-08T03:00:00Z",
+          "headline": "David Lisnard's week of truth as he crashes the French election race",
+          "link": "https://news.google.com/rss/articles/CBMikwFBVV95cUxOS0ZIaWZUckpXU1JxNW9vUTgwYTNEUV9aR1g0dE9FeVdoVGRHS2VBTjZzRUk1NnZzYVlFWUVZTXdwZnF5OTFpRE9Qc0J3SWV6cEJPNDh5a3J5YW9XVGFvT0ZfZXY4TDRscnZPNDNIZGJyamFzNmZsVE9jTDB3LXMwUEtkVmpKSUUwMWdJLVlUZ1lVWmM?oc=5"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-12-08T15:16:32Z",
+          "headline": "French right-winger Lisnard shakes up presidential race and challenges front-runners",
+          "link": "https://www.bbc.co.uk/news/articles/cr930x87qz7go?at_medium=RSS&amp;at_campaign=rss"
+        }
+      ]
+    },
+    {
+      "name": "Lana Nusseibeh",
+      "outlets": [
+        {
+          "outlet": "The Guardian - World",
+          "firstArticleAt": "2026-11-26T12:37:42Z",
+          "headline": "‘I’m no longer a UAE official’: UN hopeful Lana Nusseibeh tries to shake off Sudan record",
+          "link": "https://www.theguardian.com/world/2026/nov/26/lana-nusseibeh-uae-sudan-un-secretary-general"
+        },
+        {
+          "outlet": "DW News",
+          "firstArticleAt": "2026-12-04T07:40:00Z",
+          "headline": "Will UAE diplomat, accused of denying war crimes, be UN's next boss?",
+          "link": "https://www.dw.com/en/will-uae-diplomat-accused-of-denying-war-crimes-be-un-s-next-boss/a-80133156?maca=en-rss-en-all-1573-rdf"
+        },
+        {
+          "outlet": "Foreign Policy",
+          "firstArticleAt": "2026-12-07T20:24:57Z",
+          "headline": "Lana Nusseibeh Should Not Lead the U.N.",
+          "link": "https://foreignpolicy.com/2026/12/07/nusseibeh-should-not-lead-un-secretary-general-race-uae-sudan/"
+        },
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-12-08T10:51:24Z",
+          "headline": "Inside the battle to replace Antonio Gutteres as UN President",
+          "link": "https://www.france24.com/en/tv-shows/press-review/20261208-inside-the-battle-to-replace-antonio-gutteres-as-un-president"
+        }
+      ]
+    },
+    {
+      "name": "Airshow China",
+      "outlets": [
+        {
+          "outlet": "The War Zone (The Drive)",
+          "firstArticleAt": "2026-11-30T21:06:37Z",
+          "headline": "High-Speed Compound Version Of China’s Z-20 Black Hawk Clone Breaks Cover",
+          "link": "https://www.twz.com/air/high-speed-compound-version-of-chinas-z-20-black-hawk-clone-breaks-cover"
+        },
+        {
+          "outlet": "TASS (Russian News Agency)",
+          "firstArticleAt": "2026-12-07T05:21:38Z",
+          "headline": "Airshow China opens in Zhuhai",
+          "link": "https://tass.com/society/2230515"
+        },
+        {
+          "outlet": "RT (Russia Today)",
+          "firstArticleAt": "2026-12-07T17:24:14Z",
+          "headline": "WATCH Russian fighter jet aces show off their skills at Airshow China",
+          "link": "https://rt-english.com/news/649783-russian-knights-zhuhai-china-airshow/?utm_source=rss&utm_medium=rss&utm_campaign=RSS"
+        }
+      ]
+    },
+    {
+      "name": "Levent Alpoge",
+      "outlets": [
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-11-20T17:15:00Z",
+          "headline": "Did Claude Just Solve Math's Most Famous Problem? Even Anthropic's Mathematician Admits The Timing Is 'Horrible'",
+          "link": "https://www.zerohedge.com/science/did-claude-just-solve-maths-most-famous-problem-even-anthropics-mathematician-admits-timing"
+        },
+        {
+          "outlet": "South China Morning Post",
+          "firstArticleAt": "2026-11-20T17:55:08Z",
+          "headline": "Anthropic researcher says Claude has solved maths’ greatest riddle",
+          "link": "https://www.scmp.com/news/world/united-states-canada/article/3375294/anthropic-researcher-says-claude-has-solved-maths-greatest-riddle"
+        },
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-11-22T14:18:55Z",
+          "headline": "\"It can take years\": Why the AI Riemann proof is far from settled",
+          "link": "https://www.france24.com/en/tv-shows/tech-24/20261122-it-can-take-years-why-the-ai-riemann-proof-is-far-from-settled"
+        },
+        {
+          "outlet": "BBC Turkish",
+          "firstArticleAt": "2026-12-02T07:28:02Z",
+          "headline": "Levent Alpöge solved a famous math problem with the help of artificial intelligence",
+          "link": "https://news.google.com/rss/articles/CBMiXkFVX3lxTFBBNUo4VFRwOFhWTnBSX2pvTzRfNnpiM2J4MlZ1VDdFYUNJdGk3T1MyUWpQdXNXblJDR25YYzhVM3JXYkhLMGZPc1RtbW4wdEt1WnVDOHRuUTVUbFAtRnfSAWNBVV95cUxPX1RLaGpjRjRVcUlUTHV0ck1jMy1hVHIxd3dVa25uc2tHWDM4bGhnSUtYMUZrU1Jqb0hHa0ZxZEsxMk9hUFZTN0V3cExMc1F5UXl4LXFOS3FkR0c1OFBHbjc0M3c?oc=5"
+        },
+        {
+          "outlet": "VnExpress International",
+          "firstArticleAt": "2026-12-06T23:46:08Z",
+          "headline": "Meet Levent Alpoge, the elusive Princeton PhD tackling longstanding math problems with AI",
+          "link": "https://news.google.com/rss/articles/CBMi4wFBVV95cUxPRlQtWko4dmNCSmdDYkRIc3QwcGxraWY4eUluVno4RDIwSm5fajZWQ0RFVHJPbXhxaE5FSDhWWmIwZHZvV2FsdVZQRV9FUnhWZkdfWHVqN09naGNvUGpISjQ1RW5NYVl6b2lyNEFKQ0lzUkxTMVBtUzlxOHR0RkhnWElfTXFwOXVYeE1faVNjdUQzM1l1eUZlU1JVeTYyQzNoU1RWTS1hVGQ4SEducGMyc2pmbXE4ZF95RnJ4SFFhdUY4R1BEUnRrVXpLbkxydHMzUVVTRGVteTNuT1l0MU01Q3VfUQ?oc=5"
+        }
+      ]
+    },
+    {
+      "name": "Scott Colom",
+      "outlets": [
+        {
+          "outlet": "Zero Hedge",
+          "firstArticleAt": "2026-11-11T00:40:00Z",
+          "headline": "Thune Tells Democrats \"Republicans Are Ready To Work With You\" - Then Draws The Line",
+          "link": "https://www.zerohedge.com/political/thune-tells-democrats-republicans-are-ready-work-you-then-draws-line"
+        },
+        {
+          "outlet": "Politico",
+          "firstArticleAt": "2026-11-11T23:01:00Z",
+          "headline": "Mississippi elects Democrat Scott Colom to Senate in massive upset",
+          "link": "https://news.google.com/rss/articles/CBMijgFBVV95cUxNUmhmNGhpWEpLaTFNaVc5OVRaaWdJVUJtY1l6Z1hHZFhYZXhxR1lnMFNtajB3Vk5pY3BxTlYyWUpOb0ZuQ1pVYk9wanNSY0pNYm1oUVE3YWhVX1pSblhZUlYwbkxOQ3d5UUxlYXdsS1JPZUhRVFhhVjNWTDVuZ21DYjBnbV9ETG5hQWVCbEJR?oc=5"
+        },
+        {
+          "outlet": "The Hill",
+          "firstArticleAt": "2026-11-11T23:26:00Z",
+          "headline": "Mississippi Senate stunner: Cindy Hyde-Smith concedes to Democrat Scott Colom",
+          "link": "https://news.google.com/rss/articles/CBMikgFBVV95cUxPMXNfUTZ5LXVvRDFSeWNkNGx2NnptRWhXX1FGWUpKY2Q1dDlScjZzSXNCbm1RbXpRTTFRX0tOeG83YVo4RkhkaGtUOXRicWJmZ0o0b1M3Sm9FSUR0aW5icUV6N0RaZlJ1cDhPVXpfV3hkMUNIM01Db1NCdDdrZTVtTjRjRERLaUlrUU5MZnNYVHd3UdIBlwFBVV95cUxNOU84aUI1cUpRMmVZbnJKUGwtdzRVT3h6NEZPRDg3eUsxT1VvbW1tRkNUV3FYRUdxR3F4ZDVuYkRGMk8yazhTLURoUVpSSFNWel8xVUVIbVVlYTBKb0dGV0p3UmltNENqRUlWQ0F0RkVTTWl3dHNJODlGXzhCRVhzQjhnX1ctc2RGZk5JSnZGMGx2TEVHb2g0?oc=5"
+        },
+        {
+          "outlet": "DW News",
+          "firstArticleAt": "2026-11-11T23:33:00Z",
+          "headline": "Mississippi Senate race: Democrat Scott Colom defeats Republican Cindy Hyde-Smith",
+          "link": "https://www.dw.com/en/mississippi-senate-race-democrat-scott-colom-defeats-republican-cindy-hyde-smith/a-79924938?maca=en-rss-en-all-1573-rdf"
+        },
+        {
+          "outlet": "Corriere della Sera",
+          "firstArticleAt": "2026-11-11T23:40:54Z",
+          "headline": "Elezioni Usa, il dem Scott Colom conquista il seggio al Senato in Mississippi, è il primo afroamericano dopo 145 anni. Ecco chi è",
+          "link": "https://news.google.com/rss/articles/CBMi3gJBVV95cUxQaEhTQk1YazRIVTlnbVVyUjJvbF9jUlg2MDVZX29PODZJb2xhSmZ6VTNIZ0VnTkVDLVNPNVJGY2hkVzRld21FYmtpTTd6T3hPY2R5T3ZQTGtXTHhaQ3BJOUl5YmQtclZsSTlvdUZ6dHJqZHRSRW9DbjZuQTIzY2RKOFZlVHFFRDZkUWxNZHg0TlBFQXVGSnlyQXd3NHNuZW14R3BoOThZR1h6S0xWX1F3bFg0UXI0M0duUU9QSnpnN1gzX0hQRWZWZTFYaWlQeFFkVjk1Z1JfbjB5UDlsV0xyYVBWRmo5a1pDYmppc2diTDIyMkt3Q000b3VBak15T3lEcG1SMTZRZ3BiRDhSa1lnX09zUnpZVW03RzhqMXpFb2ZCSmZsS2d6UUVRX2VhNnhOemVfMWplQ0xuek13dE5iLXdrQnI3ZURpV1JtTzdLUXNKRDg1b1luR1BsRXJqd9IB4wJBVV95cUxQVllsektwbEVwbUVaZG5DbUZQVzdfRFo5Q2cwUXg0cHZROEhzVWUtVF9uRXZIZkp5WnV6emstNzhleVpaQ2ZzRmw0RDJaTnNjX2ZKOVZxakttYUFndEswSy1HeTJHaUZwTUYxaHMtOFdYS1FsVGVoYjZET0hYM0p5WUJxUUQ5cVdMSzZZTU9sNUx4WkgwdmV0WFBhUFlTcXVFZUxybkNpaGM5cERkM2FHQXVITEwzaE5qMG5UbXktMFFWZm5OV043RXp0VUhESXEtYzJLaW9GRlNrOVFYUk5MeEVYQkVWU21DYUVSblc5V214akdNOUtsZmxQbGlVYUlCSmNUMEgtWVVUc01oU3VLdnJCZUxqTFpEZUcwSXlianJoc0RIbzJ4bjdONUVLMXRBTkt0SWpLX0JieDRmUm9vV3djWkFGRGFYZlpBSjFGcEljX3ZQUlI2UnFoSm54NTRhd3VB?oc=5"
+        },
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-11-11T23:47:50Z",
+          "headline": "Democrat Scott Colom wins historic Senate race in Mississippi",
+          "link": "https://www.france24.com/en/americas/20261111-democrat-scott-colom-wins-historic-senate-race-in-mississippi"
+        },
+        {
+          "outlet": "Die Zeit",
+          "firstArticleAt": "2026-11-12T00:13:44Z",
+          "headline": "Midterms: Democrat Scott Colom wins Senate seat in Mississippi",
+          "link": "https://news.google.com/rss/articles/CBMikwFBVV95cUxPSE84M1ZBMXhQWkZoSW5WMzg1WHlWbDdDUGhMelJTajNxeFRZc1EwVUwxTWdJM0FDYjBQc2p2NlN4SHpRMlR4aFNCZ3YtMHFVSldDVEZEOTBEZDZjM0lPT2VlVUk1V0UyQ1ZrVUIyZ3drYTd3MndFZmdSUDgxdmNhMWozRW9TTG4weWd5bHNMWFc2NTQ?oc=5"
+        },
+        {
+          "outlet": "BBC Mundo",
+          "firstArticleAt": "2026-11-12T00:57:45Z",
+          "headline": "Historic victory of Scott Colom, first Black senator of conservative Mississippi in over 140 years",
+          "link": "https://news.google.com/rss/articles/CBMiXEFVX3lxTE1kcnlLcmdZeG9WQ0ZwWEpaQ0pLWEwxU19FX0Q0N2dWQVk5aWFmelE1WlFDNy1EY2J2TWlEcEZJeUxhb25yUnJsSlBqWDBXZ2g5Yl9FalctMVJuRHdk0gFiQVVfeXFMT3RTVWt2aHZOWVpFNjZJNmhXOHlnX2dDbjV2QmttQzFuQWZBUHZyN0VoaEFtTEVEYWU4UU5nR3JidFlzX1JiQlhmcTg0bm13ZlhBS2RQYzJqNi1nbEdqS3dDYlE?oc=5"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-11-12T04:00:30Z",
+          "headline": "Democrat Scott Colom seals historic win in Mississippi Senate race",
+          "link": "https://www.bbc.co.uk/news/articles/cw7vppyr80eeo?at_medium=RSS&amp;at_campaign=rss"
+        },
+        {
+          "outlet": "Axios",
+          "firstArticleAt": "2026-11-12T04:57:50Z",
+          "headline": "Scott Colom ousts Cindy Hyde-Smith in historic Mississippi Senate flip",
+          "link": "https://news.google.com/rss/articles/CBMiiwFBVV95cUxONnpZcWdZSUthNFlaSjgwRUxTQ0VZdEZsd0FXeVZ1Zm9VXzFiYlFYbHBJeDRmX1FaTmNLRWMyMU84bGZxMHdfVVRUMTB1RHNSbkJxdWNSbkNDdjZWWFJEeUVkd1pTT0FqRTJLTGFpUDg5aWhPRHVtV25wY0pDUW1vbXVsYWpIeXRLSnA0?oc=5"
+        },
+        {
+          "outlet": "NPR - World",
+          "firstArticleAt": "2026-11-12T12:15:48Z",
+          "headline": "Colom wins Mississippi Senate race. And, White House warns Dems over future probes",
+          "link": "https://www.npr.org/2026/11/12/g-s1-153171/up-first-newsletter-scott-colom-trump-democrats-ukraine-russia"
+        },
+        {
+          "outlet": "Al Jazeera - News",
+          "firstArticleAt": "2026-11-13T03:21:25Z",
+          "headline": "Mississippi elects first black senator in nearly 150 years",
+          "link": "https://www.aljazeera.com/video/newsfeed/2026/11/13/mississippi-elects-first-black-senator-in-nearly-150-years?traffic_source=rss"
+        },
+        {
+          "outlet": "Vox",
+          "firstArticleAt": "2026-11-14T12:00:00Z",
+          "headline": "“A rich message, but a poor campaign”: How Scott Colom beat the odds in Mississippi",
+          "link": "https://news.google.com/rss/articles/CBMiigFBVV95cUxQeHhZVkZteVdmSTFqWEgxZXJfN3RjNVRwZEpRYko3RGt2ODVwSGpzdWgwT1RmbnluVFd6ZzQxVnJSQnZHRmxfRnNUaUxmRXJuWDM5MGpjaWpDdzlmeTlCR190czA4aFAxZndjUE9qZFdKX0RjSVEwcHdLcWQwWWNMUG91UExGcG1qWEE?oc=5"
+        }
+      ]
+    },
+    {
+      "name": "Émilie König",
+      "outlets": [
+        {
+          "outlet": "France 24 - World",
+          "firstArticleAt": "2026-11-26T14:17:30Z",
+          "headline": "Émilie König, 'the muse of the Islamic State group' goes on trial in France",
+          "link": "https://www.france24.com/en/video/20261126-%C3%A9milie-k%C3%B6nig-the-muse-of-the-islamic-state-group-goes-on-trial-in-france"
+        },
+        {
+          "outlet": "South China Morning Post",
+          "firstArticleAt": "2026-11-30T16:57:13Z",
+          "headline": "France prosecutors seek 17 years in prison for Islamic State propagandist",
+          "link": "https://www.scmp.com/news/world/europe/article/3376343/france-prosecutors-seek-17-years-prison-islamic-state-propagandist"
+        },
+        {
+          "outlet": "BBC News - World",
+          "firstArticleAt": "2026-12-01T11:16:35Z",
+          "headline": "French mother sentenced to 16 years for role as IS propagandist",
+          "link": "https://www.bbc.co.uk/news/articles/cj04wgw4z6zno?at_medium=RSS&amp;at_campaign=rss"
+        },
+        {
+          "outlet": "New York Times - World",
+          "firstArticleAt": "2026-12-01T19:24:18Z",
+          "headline": "French ISIS Propagandist Sentenced to 16 Years in Prison",
+          "link": "https://www.nytimes.com/2026/12/01/world/europe/france-emilie-konig-isis.html"
+        }
+      ]
+    }
+  ]
+}
