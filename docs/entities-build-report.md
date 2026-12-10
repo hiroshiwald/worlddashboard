@@ -77,7 +77,7 @@ This step changes nothing on the website. It runs the automatic tests on the new
 
 1. Open https://github.com/hiroshiwald/worlddashboard/compare/main...claude/sharp-bell-cmvmm8 and log in to GitHub if it asks.
 2. Click the green button "Create pull request". A form opens. Click "Create pull request" again, at the bottom of the form.
-3. Wait a few minutes. Near the bottom of the page, a green tick shows when the tests pass. Keep this page open.
+3. Wait a few minutes. Near the bottom of the page, a green tick shows when the tests pass. Keep this page open. Do not open the "Visit Preview" link or any other Vercel link on this page: the preview runs the new code on your data before the database is ready.
 4. If a red cross shows, stop. Send the page link to a Claude Code session. Do not do step 2.
 
 ### Step 2: Add the new storage places to the database (in Neon)
@@ -101,7 +101,7 @@ The new screen saves your choices (Watch, Snooze and the others) in places that 
 
 ### Step 3: Put the new screen on the website (on GitHub)
 
-Do this step right after step 2. Between steps 2 and 3, do not click Track, Ignore or Dismiss anywhere on the site: the old screen saves those clicks in a place that the new screen does not read.
+Do this step right after step 2. From the moment you click "Run" in step 2 until you see the new screen in item 5 below, do not click any button on the site: the old screen saves its clicks in places that the new screen does not read.
 
 1. Go back to the GitHub page of step 1.
 2. Click "Merge pull request", then "Confirm merge".
@@ -169,6 +169,6 @@ For the session: put the names in a file as a list, for example `["John Bolton",
 
 - **Hamas.** Hamas is no longer another name of Palestine. It is a name of its own. Gaza and West Bank stay in the built-in list, so their articles still count for Palestine.
 - **Undo after Snooze.** Undo now also puts back the snooze dates. A name that came back from a snooze keeps its "Back from snooze" mark after an Undo, and a snoozed name keeps its first snooze date.
-- **Search for early names.** Search now also finds a name that is on no list yet, for example a name that only 1 or 2 outlets named in the last 14 days, and every name the app has stored.
+- **Search for early names.** Search now finds every name the app has stored, also a name that is on no list yet, for example a name that only 1 or 2 outlets named in the last 14 days.
 - **Duplicates after Not the same.** Left as it is. A group can come back in Duplicates after you mark two of its names as not the same, when both look like a third name. Nothing is combined unless you click Combine, and "Not the same" on that group stops it for good.
 - **Topics with parts.** You asked to follow a topic such as Palestine together with its parts, such as Gaza and Hamas. I added it to the plan as a later item (`docs/entities-spec.md` section 8, item 8). I did not build it, because the build plan says to build no later items.

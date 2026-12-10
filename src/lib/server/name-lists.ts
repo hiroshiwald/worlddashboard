@@ -1,5 +1,5 @@
 import type { Sql, SqlRow } from "./db";
-import { fold, isFragment, isLevel, isReviewable, sameAs, type Level, type SameAsMatch, type SameAsRow } from "./names";
+import { fold, isLevel, isReviewable, sameAs, type Level, type SameAsMatch, type SameAsRow } from "./names";
 import { loadMentions, loadSinceSnooze, mentionStats, type LoadedMentions, type Mention, type MentionStats, type SinceSnooze } from "./name-mentions";
 
 // The four lists of the Entities tab and the name search
@@ -305,9 +305,7 @@ async function loadListCandidates(sql: Sql, since30: string): Promise<NameInput[
 }
 
 /** Names that can be in no list: unmerged entities with no level that never
- * came back from a snooze, and candidates that are not an entity. A
- * candidate that is a fragment is left out (spec 3.5 rule 1). An entity
- * stays: it was stored on purpose, even with a short name such as UK. */
+ * came back from a snooze, and candidates that are not an entity. */
 async function loadUnlisted(sql: Sql, entityNames: Set<string>): Promise<NameInput[]> {
   const entityRows = await sql`
     SELECT id, canonical_name, type, attention, fame, wiki_title, wiki_pageviews_monthly,
@@ -318,8 +316,7 @@ async function loadUnlisted(sql: Sql, entityNames: Set<string>): Promise<NameInp
     SELECT name_norm, display_name, type_hint, fame, wiki_title, wiki_pageviews_monthly, first_seen_at,
            cardinality(source_names) AS outlets
     FROM entity_candidates`;
-  const candidates = candidateRows.map(toCandidateInput)
-    .filter((c) => !entityNames.has(fold(c.name)) && !isFragment(c.name));
+  const candidates = candidateRows.map(toCandidateInput).filter((c) => !entityNames.has(fold(c.name)));
   return [...entityRows.map(toEntityInput), ...candidates];
 }
 
