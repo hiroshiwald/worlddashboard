@@ -24,6 +24,15 @@ async function insertEntity(name: string, cols: { status?: string; followed?: bo
   `;
 }
 
+async function statements013(): Promise<string[]> {
+  return splitStatements(await readFile(path.join(MIGRATIONS_DIR, "013_entity_decisions.sql"), "utf8"));
+}
+
+async function lastStatement(): Promise<string> {
+  const statements = await statements013();
+  return statements[statements.length - 1];
+}
+
 async function entity(name: string) {
   const [row] = await sql!`SELECT attention, aliases, not_aliases, wiki_title FROM entities WHERE canonical_name = ${name}`;
   return row;
@@ -120,9 +129,42 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     await insertEntity("Watched", { followed: true });
     await applyMigrations(pool!, only013);
     await sql!`UPDATE entities SET attention = NULL WHERE canonical_name = 'Watched'`;
-    const statements = splitStatements(await readFile(path.join(MIGRATIONS_DIR, "013_entity_decisions.sql"), "utf8"));
 
-    await expect(pool!.query(statements[statements.length - 1])).rejects.toThrow("Not finished, click Run again. Name Watched");
+    await expect(pool!.query(await lastStatement())).rejects.toThrow("Not finished, click Run again. Name Watched");
+  });
+
+  it("fails in its last statement when a table or the event type check is missing", async () => {
+    await insertEntity("Plain", {});
+    await applyMigrations(pool!, only013);
+    await sql!`ALTER TABLE entities DROP CONSTRAINT entities_type_check`;
+    await expect(pool!.query(await lastStatement())).rejects.toThrow("Not finished, click Run again. Name Plain");
+    await sql!`DROP TABLE merged_links`;
+    await expect(pool!.query(await lastStatement())).rejects.toThrow('relation "merged_links" does not exist');
+  });
+
+  it("gives ignore to a dismissed and followed name when a half run skipped the ignore update", async () => {
+    await insertEntity("Both", { status: "dismissed", followed: true });
+    const statements = await statements013();
+    const check = statements[statements.length - 1];
+    for (const statement of statements.filter((s) => s !== check && !s.startsWith("UPDATE entities SET attention = 'ignore'"))) {
+      await pool!.query(statement);
+    }
+    await expect(pool!.query(check)).rejects.toThrow("Not finished, click Run again. Name Both");
+    expect((await entity("Both")).attention).toBeNull();
+
+    await applyMigrations(pool!, only013);
+
+    expect((await entity("Both")).attention).toBe("ignore");
+  });
+
+  it("moves an alias that came back to Fed without a second copy in not_aliases", async () => {
+    await insertEntity("Fed", { aliases: ["ECB"], wikiTitle: "Russia" });
+    await applyMigrations(pool!, only013);
+    await sql!`UPDATE entities SET aliases = ARRAY['ecb'], wiki_title = 'Russia' WHERE canonical_name = 'Fed'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect(await entity("Fed")).toMatchObject({ aliases: [], not_aliases: ["ECB"], wiki_title: null });
   });
 
   it("accepts the event type and cascades candidate_articles and merged_links deletes", async () => {

@@ -35,21 +35,25 @@ ALTER TABLE entities ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ;
 ALTER TABLE entities ADD COLUMN IF NOT EXISTS merged_into BIGINT REFERENCES entities(id) ON DELETE SET NULL;
 ALTER TABLE entities ADD COLUMN IF NOT EXISTS not_aliases TEXT[] NOT NULL DEFAULT '{}';
 
--- Ignore first, so a dismissed and followed name gets ignore. A name with
--- a level or a main entity keeps it.
+-- A dismissed name gets ignore, also when it is followed. A name with a
+-- level or a main entity keeps it.
 UPDATE entities SET attention = 'ignore' WHERE status = 'dismissed' AND attention IS NULL AND merged_into IS NULL;
-UPDATE entities SET attention = 'watch' WHERE followed = true AND attention IS NULL AND merged_into IS NULL;
+UPDATE entities SET attention = 'watch'
+WHERE followed = true AND status <> 'dismissed' AND attention IS NULL AND merged_into IS NULL;
 UPDATE entities SET followed = false WHERE attention = 'ignore';
 
 -- Data fixes (spec 2.4). The Wikidata fame check copied other entities'
 -- names onto these three, so all their aliases become not_aliases.
 -- "Iran-" matches any dash, with or without a space before it.
+-- Names already in not_aliases are not added again.
 UPDATE entities
-SET not_aliases = not_aliases || aliases, aliases = '{}', wiki_title = NULL
+SET not_aliases = not_aliases || ARRAY(
+      SELECT a FROM unnest(aliases) AS a
+      WHERE lower(a) NOT IN (SELECT lower(x) FROM unnest(not_aliases) AS x)),
+    aliases = '{}', wiki_title = NULL
 WHERE (canonical_name IN ('Fed', 'EU') OR canonical_name ~ '^Iran\s*[-–—]$');
 
--- Hamas is a name of its own (owner decision, Dec 10). Names already in
--- not_aliases are not added again.
+-- Hamas is a name of its own (owner decision, Dec 10).
 UPDATE entities
 SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) NOT IN ('gaza', 'west bank', 'hamas')),
     not_aliases = not_aliases || ARRAY(
@@ -81,14 +85,29 @@ CREATE TABLE IF NOT EXISTS merged_links (
   PRIMARY KEY (entity_id, article_id)
 );
 
--- Check: fails with "Not finished, click Run again" and the first name that
--- a data update above missed. The text joins a column, so PostgreSQL casts
--- it only for a returned row, never when the run is complete.
-SELECT CAST('Not finished, click Run again. Name ' || canonical_name AS INT)
-FROM entities
-WHERE (merged_into IS NULL AND attention IS NULL AND (followed OR status = 'dismissed'))
-   OR (attention = 'ignore' AND followed)
-   OR ((canonical_name IN ('Fed', 'EU') OR canonical_name ~ '^Iran\s*[-–—]$') AND cardinality(aliases) > 0)
-   OR (canonical_name = 'Palestine' AND EXISTS (SELECT 1 FROM unnest(aliases) AS a WHERE lower(a) IN ('gaza', 'west bank', 'hamas')))
-   OR (canonical_name = 'Belgium' AND EXISTS (SELECT 1 FROM unnest(aliases) AS a WHERE lower(a) = 'brussels'))
+-- Check: fails with "Not finished, click Run again" when the run is not
+-- complete. A missing table or column fails by name. For a missed row,
+-- or a missing index or type check, the cast fails and names a row. The
+-- text joins a column, so PostgreSQL casts it only for a returned row.
+SELECT CAST('Not finished, click Run again. Name ' || e.canonical_name AS INT)
+FROM entities AS e
+WHERE EXISTS (SELECT name_norm, article_id FROM candidate_articles WHERE false)
+   OR EXISTS (SELECT wiki_title, fame, fame_checked_at, wiki_pageviews_monthly FROM entity_candidates WHERE false)
+   OR EXISTS (SELECT entity_id, article_id, added FROM merged_links WHERE false)
+   OR EXISTS (SELECT snooze_at, returned_at FROM entities WHERE false)
+   OR to_regclass('candidate_articles_article_idx') IS NULL
+   OR NOT EXISTS (
+     SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'entities'::regclass AND conname = 'entities_type_check'
+       AND pg_get_constraintdef(oid) LIKE '%''event''%')
+   OR (e.merged_into IS NULL AND e.attention IS NULL AND (e.followed OR e.status = 'dismissed'))
+   OR (e.attention = 'ignore' AND e.followed)
+   OR ((e.canonical_name IN ('Fed', 'EU') OR e.canonical_name ~ '^Iran\s*[-–—]$')
+       AND (cardinality(e.aliases) > 0 OR e.wiki_title IS NOT NULL))
+   OR (e.canonical_name = 'Palestine' AND (
+       EXISTS (SELECT 1 FROM unnest(e.aliases) AS a WHERE lower(a) IN ('gaza', 'west bank', 'hamas'))
+       OR (SELECT count(DISTINCT lower(n)) FROM unnest(e.not_aliases) AS n WHERE lower(n) IN ('gaza', 'west bank', 'hamas')) < 3))
+   OR (e.canonical_name = 'Belgium' AND (
+       EXISTS (SELECT 1 FROM unnest(e.aliases) AS a WHERE lower(a) = 'brussels')
+       OR NOT EXISTS (SELECT 1 FROM unnest(e.not_aliases) AS n WHERE lower(n) = 'brussels')))
 LIMIT 1;
