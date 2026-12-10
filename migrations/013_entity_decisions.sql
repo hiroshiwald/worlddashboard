@@ -5,38 +5,12 @@
 -- main entity. not_aliases holds names the owner said are not this entity.
 -- Plain statements only: scripts/migrate.mjs splits this file on every
 -- semicolon, so no comment or string below may contain one.
--- Safe to run again: the owner pastes this file in the Neon SQL Editor, and
--- a second run must change nothing that the first run or the app set.
-
-ALTER TABLE entities ADD COLUMN IF NOT EXISTS attention TEXT
-  CHECK (attention IN ('priority', 'watch', 'snooze', 'ignore'));
-ALTER TABLE entities ADD COLUMN IF NOT EXISTS snooze_at TIMESTAMPTZ;
-ALTER TABLE entities ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ;
-ALTER TABLE entities ADD COLUMN IF NOT EXISTS merged_into BIGINT REFERENCES entities(id) ON DELETE SET NULL;
-ALTER TABLE entities ADD COLUMN IF NOT EXISTS not_aliases TEXT[] NOT NULL DEFAULT '{}';
-
--- Ignore first, so a dismissed and followed name gets ignore. A name with
--- a level or a main entity keeps it on a second run.
-UPDATE entities SET attention = 'ignore' WHERE status = 'dismissed' AND attention IS NULL AND merged_into IS NULL;
-UPDATE entities SET attention = 'watch' WHERE followed = true AND attention IS NULL AND merged_into IS NULL;
-UPDATE entities SET followed = false WHERE attention = 'ignore';
-
--- One row per article link a combined member had when it was combined.
--- added is true when the main entity lacked that article, so Separate can
--- take exactly those links back off the main.
-CREATE TABLE IF NOT EXISTS merged_links (
-  entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-  article_id BIGINT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
-  added BOOLEAN NOT NULL,
-  PRIMARY KEY (entity_id, article_id)
-);
-
-ALTER TABLE entities DROP CONSTRAINT IF EXISTS entities_type_check;
-ALTER TABLE entities ADD CONSTRAINT entities_type_check CHECK (type IN (
-  'person', 'company', 'organization', 'government_body', 'armed_group',
-  'political_party', 'country', 'region', 'city', 'product', 'technology',
-  'financial_asset', 'disease', 'infrastructure', 'event', 'other'
-));
+-- Safe to run again: the owner pastes this file in the Neon SQL Editor.
+-- The data updates run only while merged_links does not exist, and the
+-- last statement creates it. So they run once, also when an earlier run
+-- stopped half way, and never after the app has written decisions.
+-- entity_candidates comes before entities: the Emerging query reads them
+-- in that order, so the two never wait for each other.
 
 -- Candidate fame check (spec 2.3). Same verdicts as entities.fame.
 ALTER TABLE entity_candidates ADD COLUMN IF NOT EXISTS wiki_title TEXT;
@@ -54,22 +28,62 @@ CREATE TABLE IF NOT EXISTS candidate_articles (
 );
 CREATE INDEX IF NOT EXISTS candidate_articles_article_idx ON candidate_articles (article_id);
 
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS attention TEXT
+  CHECK (attention IN ('priority', 'watch', 'snooze', 'ignore'));
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS snooze_at TIMESTAMPTZ;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS merged_into BIGINT REFERENCES entities(id) ON DELETE SET NULL;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS not_aliases TEXT[] NOT NULL DEFAULT '{}';
+
+UPDATE entities SET attention = 'watch'
+WHERE followed = true
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
+UPDATE entities SET attention = 'ignore'
+WHERE status = 'dismissed'
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
+UPDATE entities SET followed = false
+WHERE attention = 'ignore'
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
+
 -- Data fixes (spec 2.4). The Wikidata fame check copied other entities'
 -- names onto these three, so all their aliases become not_aliases.
--- "Iran-" matches any dash, with or without a space before it. A name that
--- already has not_aliases was fixed by an earlier run and keeps its aliases.
+-- "Iran-" matches any dash, with or without a space before it.
 UPDATE entities
 SET not_aliases = not_aliases || aliases, aliases = '{}', wiki_title = NULL
 WHERE (canonical_name IN ('Fed', 'EU') OR canonical_name ~ '^Iran\s*[-–—]$')
-  AND cardinality(not_aliases) = 0;
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
 
--- Hamas is a name of its own (owner decision, Dec 10).
+-- Hamas is a name of its own (owner decision, Dec 10). Names already in
+-- not_aliases are not added again.
 UPDATE entities
 SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) NOT IN ('gaza', 'west bank', 'hamas')),
-    not_aliases = not_aliases || ARRAY['Gaza', 'West Bank', 'Hamas']
-WHERE canonical_name = 'Palestine' AND NOT ('Hamas' = ANY(not_aliases));
+    not_aliases = not_aliases || ARRAY(
+      SELECT n FROM unnest(ARRAY['Gaza', 'West Bank', 'Hamas']) AS n
+      WHERE lower(n) NOT IN (SELECT lower(x) FROM unnest(not_aliases) AS x))
+WHERE canonical_name = 'Palestine'
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
 
 UPDATE entities
 SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) <> 'brussels'),
-    not_aliases = not_aliases || ARRAY['Brussels']
-WHERE canonical_name = 'Belgium' AND NOT ('Brussels' = ANY(not_aliases));
+    not_aliases = not_aliases || ARRAY(
+      SELECT n FROM unnest(ARRAY['Brussels']) AS n
+      WHERE lower(n) NOT IN (SELECT lower(x) FROM unnest(not_aliases) AS x))
+WHERE canonical_name = 'Belgium'
+  AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'merged_links');
+
+ALTER TABLE entities DROP CONSTRAINT IF EXISTS entities_type_check;
+ALTER TABLE entities ADD CONSTRAINT entities_type_check CHECK (type IN (
+  'person', 'company', 'organization', 'government_body', 'armed_group',
+  'political_party', 'country', 'region', 'city', 'product', 'technology',
+  'financial_asset', 'disease', 'infrastructure', 'event', 'other'
+));
+
+-- One row per article link a combined member had when it was combined.
+-- added is true when the main entity lacked that article, so Separate can
+-- take exactly those links back off the main. Last statement: see above.
+CREATE TABLE IF NOT EXISTS merged_links (
+  entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+  article_id BIGINT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  added BOOLEAN NOT NULL,
+  PRIMARY KEY (entity_id, article_id)
+);

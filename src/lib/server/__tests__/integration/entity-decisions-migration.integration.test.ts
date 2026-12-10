@@ -79,7 +79,7 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     expect(belgium.not_aliases).toEqual(["Brussels"]);
   });
 
-  it("changes nothing on a second run, also after the app set levels, merges and No decisions", async () => {
+  it("changes nothing on a second run after the app set levels, merges, aliases and Undo of a No", async () => {
     await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
     await insertEntity("Belgium", { aliases: ["Brussels", "Kingdom of Belgium"] });
     await insertEntity("Fed", { aliases: ["Russia"], wikiTitle: "Russia" });
@@ -87,19 +87,33 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     await insertEntity("Member", {});
     await applyMigrations(pool!, only013);
     await sql!`UPDATE entities SET attention = 'priority' WHERE canonical_name = 'Watched'`;
-    await sql!`UPDATE entities SET aliases = ARRAY['Federal Reserve'], wiki_title = 'Federal Reserve' WHERE canonical_name = 'Fed'`;
     await sql!`
       UPDATE entities SET status = 'dismissed', merged_into = (SELECT id FROM entities WHERE canonical_name = 'Watched')
       WHERE canonical_name = 'Member'
     `;
-    const first = await sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`;
+    // The Undo of a No takes the other name out of not_aliases.
+    await sql!`UPDATE entities SET not_aliases = ARRAY['Gaza', 'West Bank'] WHERE canonical_name = 'Palestine'`;
+    await sql!`UPDATE entities SET not_aliases = '{}', aliases = ARRAY['Federal Reserve'], wiki_title = 'Federal Reserve' WHERE canonical_name = 'Fed'`;
+    await sql!`UPDATE entities SET not_aliases = '{}', aliases = ARRAY['Brussels'] WHERE canonical_name = 'Belgium'`;
+    const rows = () => sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`;
+    const first = await rows();
 
     await applyMigrations(pool!, only013);
 
-    expect(await sql!`SELECT canonical_name, attention, aliases, not_aliases, wiki_title, status, followed FROM entities ORDER BY id`).toEqual(first);
-    expect((await entity("Palestine")).not_aliases).toEqual(["Gaza", "West Bank", "Hamas"]);
-    expect((await entity("Fed")).aliases).toEqual(["Federal Reserve"]);
-    expect((await entity("Member")).attention).toBeNull();
+    expect(await rows()).toEqual(first);
+  });
+
+  it("runs the data updates when an earlier run stopped before its last statement", async () => {
+    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
+    await insertEntity("Watched", { followed: true });
+    await applyMigrations(pool!, only013);
+    await sql!`DROP TABLE merged_links`;
+    await sql!`UPDATE entities SET aliases = ARRAY['Hamas', 'State of Palestine'] WHERE canonical_name = 'Palestine'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect(await entity("Palestine")).toMatchObject({ aliases: ["State of Palestine"], not_aliases: ["Gaza", "West Bank", "Hamas"] });
+    expect((await entity("Watched")).attention).toBe("watch");
   });
 
   it("accepts the event type and cascades candidate_articles and merged_links deletes", async () => {
