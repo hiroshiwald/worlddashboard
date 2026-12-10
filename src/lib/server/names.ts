@@ -41,6 +41,10 @@ function isoOrNull(value: unknown): string | null {
   return new Date(value as string | Date).toISOString();
 }
 
+function datesOf(row: SqlRow): SnoozeDates {
+  return { snoozeAt: isoOrNull(row.snooze_at), returnedAt: isoOrNull(row.returned_at) };
+}
+
 /** Sets the level and its derived columns. Snooze starts the snooze clock
  * and clears an earlier return. `restore` (an Undo) writes the snooze dates
  * from before the change instead. Returns those dates from before this
@@ -66,7 +70,7 @@ export async function setLevel(
         WHEN ${snooze}::boolean THEN NULL ELSE returned_at END
     WHERE id = ${id}
   `;
-  return { snoozeAt: isoOrNull(rows[0].snooze_at), returnedAt: isoOrNull(rows[0].returned_at) };
+  return datesOf(rows[0]);
 }
 
 export const SNOOZE_DAYS = 7;
@@ -111,10 +115,10 @@ export const MAX_COMBINE = 50;
 
 export type NameError = { ok: false; status: 404 | 409; error: string };
 export type NameResult = { ok: true } | NameError;
-/** A combine also gives the main's level before and after, for its Undo. */
-/** `previousDates`: the main's snooze dates before the Combine changed its level, else null. */
+/** A combine also gives the main's level before and after, and its snooze
+ * dates, for its Undo. A combine never writes the dates. */
 export type CombineResult =
-  | { ok: true; previousLevel: Level | null; level: Level | null; previousDates: SnoozeDates | null }
+  | { ok: true; previousLevel: Level | null; level: Level | null; previousDates: SnoozeDates }
   | NameError;
 
 const LEVEL_RANK: Record<Level, number> = { priority: 2, watch: 1, snooze: 0, ignore: 0 };
@@ -137,7 +141,7 @@ function toLevel(value: unknown): Level | null {
 
 async function loadNameRows(sql: Sql, ids: number[]): Promise<Map<number, SqlRow>> {
   const rows = await sql`
-    SELECT e.id, e.canonical_name, e.attention, e.merged_into,
+    SELECT e.id, e.canonical_name, e.attention, e.merged_into, e.snooze_at, e.returned_at,
            EXISTS (SELECT 1 FROM entities m WHERE m.merged_into = e.id) AS is_main
     FROM entities e WHERE e.id = ANY(${ids}::bigint[])
   `;
@@ -168,10 +172,10 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
   const conflict = combineConflict(mainId, memberIds, rows);
   if (!conflict.ok) return conflict;
 
-  const mainLevel = toLevel(rows.get(mainId)!.attention);
+  const main = rows.get(mainId)!;
+  const mainLevel = toLevel(main.attention);
   const level = combinedLevel(mainLevel, memberIds.map((id) => toLevel(rows.get(id)!.attention)));
-  let previousDates: SnoozeDates | null = null;
-  if (level !== mainLevel) previousDates = await setLevel(sql, mainId, level, now);
+  if (level !== mainLevel) await setLevel(sql, mainId, level, now);
   const cols = levelColumns(null, mainId);
   await sql`
     WITH rec AS (
@@ -195,7 +199,7 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
     UPDATE entities SET merged_into = ${mainId}, status = ${cols.status}, followed = ${cols.followed}
     WHERE id = ANY(${memberIds}::bigint[])
   `;
-  return { ok: true, previousLevel: mainLevel, level, previousDates };
+  return { ok: true, previousLevel: mainLevel, level, previousDates: datesOf(main) };
 }
 
 // Restores the member's own links and takes back from the main each link

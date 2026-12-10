@@ -41,7 +41,7 @@ Test: sightings from 12 outlets give 12 links.
 ### 2.4 Data fixes
 
 1. Move all aliases of "Fed", "EU" and "Iran-" to `not_aliases`, and clear their `wiki_title`.
-2. Move "Gaza" and "West Bank" from "Palestine", and "Brussels" from "Belgium", to `not_aliases`.
+2. Move "Gaza", "West Bank" and "Hamas" from "Palestine", and "Brussels" from "Belgium", to `not_aliases`.
 
 ## 3. Server rules
 
@@ -183,4 +183,4 @@ Build the layout, text, keys and behavior of docs/entities-mockup.html in React,
 5. Removal of `status` and `followed`.
 6. A type control on the Entity map and Network tabs.
 7. A backfill of `candidate_articles`.
-8. Topics with parts. A name can hold other names as its parts. Example: Palestine holds Gaza, West Bank and Hamas. Each part keeps its own level and its own count. The topic shows its parts and their total. This link replaces the built-in aliases that now join a place or a group to a larger name: capitals to countries (Paris to France), Gaza and West Bank to Palestine, Hezbollah to Lebanon, and Brussels to both Belgium and the European Union.
+8. Topics with parts. A name can hold other names as its parts. Example: Palestine holds Gaza, West Bank and Hamas. Each part keeps its own level and its own count. The topic shows its parts and their total. This link replaces each built-in alias in `src/lib/entity-dictionaries.ts` that names a part of a country or a region: a city, a place or a group. Examples: Paris (France), Gaza (Palestine), Taliban (Afghanistan) and Donetsk (Donbas).

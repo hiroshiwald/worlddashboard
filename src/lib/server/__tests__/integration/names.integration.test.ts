@@ -210,7 +210,11 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       await linkAll(m1, [a1, a2, a3]);
       await linkAll(m2, [a1, a2, a5]);
 
-      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({ ok: true, previousLevel: null, level: null, previousDates: null });
+      await sql!`UPDATE entities SET snooze_at = '2026-11-20T00:00:00Z', returned_at = '2026-11-27T00:00:00Z' WHERE id = ${main}`;
+      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({
+        ok: true, previousLevel: null, level: null,
+        previousDates: { snoozeAt: "2026-11-20T00:00:00.000Z", returnedAt: "2026-11-27T00:00:00.000Z" },
+      });
       expect(await links(main)).toEqual([a1, a2, a3, a4, a5]);
       expect(await links(m1)).toEqual([]);
       expect(await entityRow(m2)).toMatchObject({ status: "dismissed", followed: false });

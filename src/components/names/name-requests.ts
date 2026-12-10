@@ -43,9 +43,11 @@ function idOf(body: unknown): number {
   return id;
 }
 
+// Only the ISO form that the server answers: Date.parse also takes "1".
 function isDateOrNull(value: unknown): boolean {
   if (value === null) return true;
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return false;
+  return new Date(value).toISOString() === value;
 }
 
 /** The snooze dates in an answer. Throws when they are not there. */
@@ -109,11 +111,11 @@ function levelOrNull(value: unknown): value is Level | null {
 }
 
 /** The combine answer: the main's level before and after (spec 3.2), and
- * its snooze dates from before when the combine changed its level. */
+ * its snooze dates, which a combine does not change. */
 interface Combined {
   previousLevel: Level | null;
   level: Level | null;
-  previousDates: SnoozeDates | null;
+  previousDates: SnoozeDates;
 }
 
 function combinedLevels(body: unknown): Combined {
@@ -121,9 +123,7 @@ function combinedLevels(body: unknown): Combined {
   if (b === null || !levelOrNull(b.previousLevel) || !levelOrNull(b.level)) {
     throw new Error("Unexpected response: no combined level");
   }
-  let previousDates: SnoozeDates | null = null;
-  if (b.previousDates !== null) previousDates = snoozeDates(b.previousDates);
-  return { previousLevel: b.previousLevel, level: b.level, previousDates };
+  return { previousLevel: b.previousLevel, level: b.level, previousDates: snoozeDates(b.previousDates) };
 }
 
 async function combine(mainId: number, memberIds: number[]): Promise<Combined> {
@@ -172,16 +172,14 @@ export function noStep(a: NameTarget, b: NameTarget): Step {
  * did not run. The level PATCH reads the last combine answer; it runs only
  * after a combine. */
 function recombineSteps(mainId: number, id: number, mainLevel: Level | null): Step[] {
-  let level: Level | null = mainLevel;
-  let dates: SnoozeDates | null = null;
+  let combined: Combined | null = null;
   const combineAgain: Step = async () => {
-    const answer = await combine(mainId, [id]);
-    level = answer.level;
-    if (answer.previousDates !== null) dates = answer.previousDates;
+    combined = await combine(mainId, [id]);
     return [];
   };
   const restoreLevel: Step = async () => {
-    if (level !== mainLevel) await patchLevel(mainId, mainLevel, dates);
+    if (combined === null) throw new Error("The combine of this Undo did not run.");
+    if (combined.level !== mainLevel) await patchLevel(mainId, mainLevel, combined.previousDates);
     return [];
   };
   return [combineAgain, restoreLevel];

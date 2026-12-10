@@ -17,7 +17,7 @@ beforeEach(() => {
     sent.push(`${init.method} ${url} ${String(init.body)}`);
     let body = { ok: true } as unknown;
     if (url === "/api/candidates") body = { id: 100 };
-    if (url === "/api/entities/combine") body = { ok: true, previousLevel: null, level: combinedLevel, previousDates: null };
+    if (url === "/api/entities/combine") body = { ok: true, previousLevel: null, level: combinedLevel, previousDates: { snoozeAt: null, returnedAt: null } };
     if (init.method === "PATCH") body = { ok: true, before: { snoozeAt: null, returnedAt: null } };
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   }));
@@ -74,7 +74,7 @@ describe("level and name actions", () => {
     expect(sent).toEqual(['POST /api/entities/separate {"id":5,"fromId":4,"undo":false}']);
     combinedLevel = "priority";
     await runSteps(undo);
-    expect(sent.at(-1)).toBe('PATCH /api/entities/4 {"attention":"watch"}');
+    expect(sent.at(-1)).toBe('PATCH /api/entities/4 {"attention":"watch","snoozeAt":null,"returnedAt":null}');
   });
 });
 

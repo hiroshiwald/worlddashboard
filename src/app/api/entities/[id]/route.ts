@@ -200,9 +200,11 @@ interface EntityPatch {
   fameLocked?: boolean;
 }
 
+// Only the ISO form that the server answers: Date.parse also takes "1".
 function isDateOrNull(value: unknown): value is string | null {
   if (value === null) return true;
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return false;
+  return new Date(value).toISOString() === value;
 }
 
 // Both dates, and only with a level.

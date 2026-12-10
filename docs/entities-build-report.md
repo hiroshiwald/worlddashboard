@@ -101,7 +101,7 @@ The site that runs now keeps working after this step.
 
 ### Step 3: Check the other names of each name
 
-Some names hold another name by mistake, for example "Fed" as another name of "Federal Reserve". Do this step before you use Combine in Duplicates, because a name that is already combined cannot be combined again.
+Some names hold another name by mistake, and some things have two entries. Do this step before you use Combine in Duplicates, because a name that is already combined cannot be combined again.
 
 1. Start a Claude Code session on the repository worlddashboard. Send it this request:
 
@@ -110,8 +110,8 @@ Some names hold another name by mistake, for example "Fed" as another name of "F
    If the session asks to allow the address worlddashboard.vercel.app, allow it.
 
 2. Open the file in Google Sheets or Excel. Each row is one name and one of its other names. In the first column ("decision"), write one word on each row:
-   - **Combine**: the two names are one thing. Count them together.
-   - **Remove**: the other name is wrong. Take it away.
+   - **Combine**: the two names are one thing, for example "Fed" and "Federal Reserve". Count them together.
+   - **Remove**: the other name belongs to another thing, for example "Hezbollah" as another name of "Lebanon". Take it away.
    - **Keep**: the other name is right. Change nothing.
 3. Save the file. Send it to a Claude Code session with this request:
 
@@ -127,6 +127,8 @@ This test checks that the app removes the same well-known names that you removed
 2. Start a Claude Code session on the repository worlddashboard. Send it the 50 names and this request:
 
    > Run release test 7.1 with these 50 names, as docs/entities-build-report.md section 2 step 4 says. Tell me the two numbers and whether it passed.
+
+   If the session asks to allow the addresses www.wikidata.org and wikimedia.org, allow them. The test looks up each name there.
 
 The test can take up to 50 minutes. It passes when the app calls 40 or more of your 50 names well known, and 11 or more of the 13 names you kept not well known. If it says "Inconclusive", the session tells you if you can run it again later.
 
@@ -173,5 +175,5 @@ For the session: put the names in a file as a list, for example `["John Bolton",
 
 ### Open questions
 
-1. **Search for early names.** Today search finds only names that are on a list or in To review. A name reaches To review when 3 outlets name it. So a name that only 1 or 2 outlets named cannot be found. Example: you read about a new company, search for it, and see nothing, but the app has seen it in 2 articles. Should search also show these early names, so you can mark one Watch before it reaches To review? My suggestion: yes, because the tab is for finding names early.
+1. **Search for early names.** Today search finds only names that are on a list, in To review, or well known. A name reaches To review when 3 outlets name it. So a name that only 1 or 2 outlets named cannot be found. Example: you read about a new company, search for it, and see nothing, but the app has seen it in 2 articles. Should search also show these early names, so you can mark one Watch before it reaches To review? My suggestion: yes, because the tab is for finding names early.
 2. **Duplicates after Not the same.** Example: the app sees "United Fidelity Bank", "United Fidelity" and "Fidelity Bank". You mark "United Fidelity" and "Fidelity Bank" as not the same. Both still look like "United Fidelity Bank", so Duplicates can still show all three in one group. Nothing is combined unless you click Combine, and Not the same on that group stops it for good. To stop it sooner, I must change the rule that makes the groups, which the build plan told me not to change. My suggestion: leave it as it is.

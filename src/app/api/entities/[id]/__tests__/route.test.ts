@@ -439,6 +439,8 @@ describe("PATCH /api/entities/[id]", () => {
       { snoozeAt: null, returnedAt: null },
       { attention: "watch", snoozeAt: null },
       { attention: "watch", snoozeAt: "soon", returnedAt: null },
+      { attention: "watch", snoozeAt: "1", returnedAt: null },
+      { attention: "watch", snoozeAt: null, returnedAt: "Nov 20" },
       { attention: "watch", snoozeAt: 5, returnedAt: null },
     ];
     for (const body of bodies) expect((await PATCH(patchRequest(body), { params: { id: "1" } })).status).toBe(400);

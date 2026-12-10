@@ -27,17 +27,21 @@ beforeEach(() => {
       return respond(503, { error: "Database unavailable" });
     }
     if (url === "/api/entities/66") return respond(200, { ok: true });
+    if (url === "/api/entities/67") return respond(200, { ok: true, before: { snoozeAt: "soon", returnedAt: null } });
+    if (url === "/api/entities/68") return respond(200, { ok: true, before: { snoozeAt: "1", returnedAt: null } });
     if (init.method === "PATCH") return respond(200, { ok: true, before: BEFORE });
     if (body.mainId === 409) return respond(409, { error: "Separate AOC first." });
     if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch", previousDates: BEFORE });
     if (url === "/api/entities/combine" && body.mainId === 9) return respond(200, { ok: true });
     if (url === "/api/entities/combine" && body.mainId === 10) return respond(200, { ok: true, previousLevel: "snooze", level: "watch", previousDates: BEFORE });
-    if (url === "/api/entities/combine" && body.mainId === 11) return respond(200, { ok: true, previousLevel: "priority", level: "priority", previousDates: null });
+    if (url === "/api/entities/combine" && body.mainId === 11) return respond(200, { ok: true, previousLevel: "priority", level: "priority", previousDates: BEFORE });
     if (url === "/api/entities/combine" && body.mainId === 12) return respond(200, { ok: true, previousLevel: null, level: "watch" });
+    if (url === "/api/entities/combine" && body.mainId === 13) return respond(200, { ok: true, previousLevel: null, level: "watch", previousDates: null });
+    if (url === "/api/entities/combine" && body.mainId === 14) return respond(200, { ok: true, previousLevel: null, level: "watch", previousDates: { snoozeAt: null } });
     if (body.mainId === 503) return respond(503, { error: "Database unavailable" });
     if (body.mainId === 401) return respond(401, { error: "Unauthorized" });
     if (body.mainId === 504) throw new TypeError("Failed to fetch");
-    if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch", previousDates: null });
+    if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch", previousDates: BEFORE });
     return respond(200, { ok: true });
   }));
 });
@@ -60,8 +64,10 @@ describe("level steps", () => {
     ]);
   });
 
-  it("throws on a level answer without the snooze dates", async () => {
-    await expect(runSteps([levelStep(entity(66), "watch")])).rejects.toThrow("Unexpected response");
+  it("throws on a level answer without the snooze dates, or with a date that is not ISO", async () => {
+    for (const id of [66, 67, 68]) {
+      await expect(runSteps([levelStep(entity(id), "watch")])).rejects.toThrow("Unexpected response");
+    }
   });
 
   it("posts a candidate and undoes with a PATCH of the new id to no level", async () => {
@@ -106,7 +112,9 @@ describe("combine, No and separate", () => {
 
   it("throws on a combine answer without the levels or the main's snooze dates", async () => {
     await expect(runSteps([combineStep(entity(9), [entity(2)])])).rejects.toThrow("Unexpected response");
-    await expect(runSteps([combineStep(entity(12), [entity(2)])])).rejects.toThrow("Unexpected response");
+    for (const id of [12, 13, 14]) {
+      await expect(runSteps([combineStep(entity(id), [entity(2)])])).rejects.toThrow("Unexpected response");
+    }
   });
 
   it("separates a combined name; undo removes the stored No, then combines again", async () => {
@@ -131,10 +139,12 @@ describe("combine, No and separate", () => {
   });
 
   it("puts back the main's level of the Separate, also when an earlier try raised it", async () => {
-    const undo = await runSteps([separateMemberStep(5, 11, "watch")]);
+    const undo = await runSteps([separateMemberStep(5, 11, "snooze")]);
     calls = [];
     await runSteps(undo);
-    expect(sent().slice(2)).toEqual(['PATCH /api/entities/11 {"attention":"watch"}']);
+    expect(sent().slice(2)).toEqual([
+      'PATCH /api/entities/11 {"attention":"snooze","snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}',
+    ]);
   });
 
   it("sends only the failed level PATCH when the Undo of a Separate is tried again", async () => {
