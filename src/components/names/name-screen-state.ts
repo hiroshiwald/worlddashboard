@@ -73,14 +73,14 @@ function search(state: ScreenState, text: string): ScreenState {
 function sortBy(state: ScreenState, key: SortKey): ScreenState {
   let desc = true;
   if (key === state.sort.key) desc = !state.sort.desc;
-  return { ...state, sort: { key, desc } };
+  return { ...state, sort: { key, desc }, undone: null };
 }
 
 function move(state: ScreenState, keys: string[], step: number): ScreenState {
   if (keys.length === 0) return state;
   const at = keys.indexOf(state.cursor ?? "");
-  if (at === -1) return { ...state, cursor: keys[0] };
-  return { ...state, cursor: keys[Math.min(keys.length - 1, Math.max(0, at + step))] };
+  if (at === -1) return { ...state, cursor: keys[0], undone: null };
+  return { ...state, cursor: keys[Math.min(keys.length - 1, Math.max(0, at + step))], undone: null };
 }
 
 /** After the rows change: the cursor keeps its row, or goes to the row that
@@ -96,7 +96,13 @@ function keep(prev: ScreenState, keys: string[]): ScreenState {
 
 function openPanel(state: ScreenState, item: Item | null): ScreenState {
   if (item === null) return { ...state, panel: null };
-  return { ...state, panel: item, cursor: item.key };
+  return { ...state, panel: item, cursor: item.key, undone: null };
+}
+
+/** The row of an Undo gets the cursor now when it shows, else at the next reload. */
+function undone(state: ScreenState, key: string): ScreenState {
+  if (state.rows.includes(key)) return { ...state, cursor: key, undone: null };
+  return { ...state, undone: key };
 }
 
 export function screenReducer(state: ScreenState, action: ScreenAction): ScreenState {
@@ -110,10 +116,10 @@ export function screenReducer(state: ScreenState, action: ScreenAction): ScreenS
     case "selectGroup": return selectGroups(state, [action.key], action.on);
     case "selectAllGroups": return selectGroups(state, action.keys, action.on);
     case "clear": return { ...state, selected: new Map(), groups: new Set() };
-    case "cursor": return { ...state, cursor: action.key };
+    case "cursor": return { ...state, cursor: action.key, undone: null };
     case "move": return move(state, action.keys, action.step);
     case "keep": return keep(state, action.keys);
-    case "undone": return { ...state, undone: action.key };
+    case "undone": return undone(state, action.key);
     case "panel": return openPanel(state, action.item);
     case "dialog": return { ...state, dialog: action.dialog };
   }

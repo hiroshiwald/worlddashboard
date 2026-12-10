@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { emptyText, INITIAL, screenReducer, visibleOf, type ScreenState } from "../name-screen-state";
+import { emptyText, INITIAL, screenReducer, visibleOf, type ScreenAction, type ScreenState } from "../name-screen-state";
 import { ignoredItem, type Item } from "../name-items";
 import type { NameLists } from "../types";
 
@@ -73,6 +73,25 @@ describe("screenReducer", () => {
     expect(elsewhere.cursor).toBe("c");
     expect(screenReducer(elsewhere, { type: "keep", keys: ["a", "b", "c", "d"] }).cursor).toBe("c");
     expect(screenReducer(s, { type: "view", view: "mylist" }).undone).toBeNull();
+  });
+
+  it("after an Undo whose row already shows, puts the cursor there at once and keeps nothing for later", () => {
+    let s = screenReducer({ ...INITIAL, cursor: "c" }, { type: "keep", keys: ["a", "b", "c"] });
+    s = screenReducer(s, { type: "undone", key: "a" });
+    expect(s).toMatchObject({ cursor: "a", undone: null });
+  });
+
+  it("forgets a waiting Undo row once the owner moves the cursor or sorts", () => {
+    const keys = ["a", "c"];
+    const waiting = screenReducer(screenReducer({ ...INITIAL, cursor: "c" }, { type: "keep", keys }), { type: "undone", key: "b" });
+    const moves: ScreenAction[] = [
+      { type: "move", keys, step: -1 }, { type: "cursor", key: "a" }, { type: "panel", item: { ...item(3), key: "a" } }, { type: "sort", key: "m30" },
+    ];
+    for (const move of moves) {
+      const s = screenReducer(waiting, move);
+      expect(s.undone).toBeNull();
+      expect(screenReducer(s, { type: "keep", keys: ["a", "b", "c"] }).cursor).not.toBe("b");
+    }
   });
 
   it("puts the cursor on the name of an opened panel", () => {

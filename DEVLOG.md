@@ -323,3 +323,10 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - Build progress: verification fixes done. Next: screenshots for the owner report, then the report.
 - Report: `docs/entities-build-report.md` with screenshots in `docs/entities-report/` (Playwright on `next dev`, fixture answers from the mockup data, 1440 px at scale 2, reduced to 256 colors: 1.2 MB in total). The Playwright run at 8b3cfe8: 16 key and button checks pass, also keys typed in the header password field; a stateful check shows the cursor moves to the next row after W and back to the restored row after Z.
 - Build progress: report written. Next: the verification run of 8b3cfe8, then the final summary.
+
+## 2026-12-10 Entities build: cursor fixes from the review of 8b3cfe8
+- What changed: the screen's commands moved from `NamesScreen.tsx` to `screen-commands.ts` (`makeCommands` takes a narrow `CommandData` and the row keys on screen), with unit tests for each branch. After a Combine the cursor goes to the main name only when it shows; else a Same-as Combine leaves it on the combined row, so the next row takes its place. Before this fix the cursor fell back to row 1 when the main was in another view. The row of an Undo gets the cursor at once when it already shows. A waiting Undo row is forgotten when the owner moves the cursor, opens a panel or sorts. Z clears the selection only when an Undo can run.
+- What it affected: the names screen only.
+- Verification: the review run of 8b3cfe8 hit the usage limit; 1 of its 4 reviewers finished. I checked its 4 findings against the code myself; all 4 were real and are fixed here. Playwright: 16 behavior checks, the 3 cursor checks and a new logout check (an admin on Duplicates logs out and lands on To review with no checkboxes) pass.
+- Gotchas: after a worker restart PostgreSQL is down, and the integration tests fail with ECONNREFUSED; run `service postgresql start`.
+- Build progress: fixes done. Next: a full review run of 202fd00 to this commit, then the final summary.
