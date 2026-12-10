@@ -67,15 +67,24 @@ A visitor who is not logged in sees the lists, but no buttons, no checkboxes and
 
 ## 2. What you must do to go live
 
-There are 5 steps. Do them in this order. Steps 1 and 2 take about 20 minutes.
+There are 6 steps. Do them in this order. Steps 1 to 3 take about 20 minutes.
 
-Two services run the site. **Neon** keeps the data: this is the database. **Vercel** shows the website. Step 1 is in Neon. In step 2 you click a button on GitHub, and Vercel then updates the website by itself.
+Two services run the site. **Neon** keeps the data: this is the database. **Vercel** shows the website. You also use **GitHub**, where the code is kept. When you click "Merge" on GitHub, Vercel updates the website by itself.
 
-### Step 1: Add the new storage places to the database (in Neon)
+### Step 1: Ask GitHub to check the new code (on GitHub)
 
-The new screen saves your choices (Watch, Snooze and the others) in places that the database does not have yet. This step adds them. The website keeps working during and after this step.
+This step changes nothing on the website. It runs the automatic tests on the new code.
 
-1. Open https://console.neon.tech and log in.
+1. Open https://github.com/hiroshiwald/worlddashboard/compare/main...claude/sharp-bell-cmvmm8 and log in to GitHub if it asks.
+2. Click the green button "Create pull request". A form opens. Click "Create pull request" again, at the bottom of the form.
+3. Wait a few minutes. Near the bottom of the page, a green tick shows when the tests pass. Keep this page open.
+4. If a red cross shows, stop. Send the page link to a Claude Code session. Do not do step 2.
+
+### Step 2: Add the new storage places to the database (in Neon)
+
+The new screen saves your choices (Watch, Snooze and the others) in places that the database does not have yet. This step adds them. The website keeps working during this step.
+
+1. In a new browser tab, open https://console.neon.tech and log in.
    If you do not know your Neon login, open https://vercel.com, open the worlddashboard project and click "Storage". If the database shows there, click it, then click "Open in Neon".
 2. Click the project of the site. Then click "SQL Editor" in the menu on the left. You see a large empty text box and a "Run" button.
 3. In a new browser tab, open https://github.com/hiroshiwald/worlddashboard/blob/claude/sharp-bell-cmvmm8/migrations/013_entity_decisions.sql
@@ -88,44 +97,43 @@ The new screen saves your choices (Watch, Snooze and the others) in places that 
    ```
 
 7. Click "Run".
-8. If a red error shows, stop. Do not click "Run" again. Send the error text to a Claude Code session. If no red error shows, the step is done.
+8. If a red error shows, stop. Do not click "Run" again. Send the error text to a Claude Code session. If no red error shows, go to step 3 at once.
 
-### Step 2: Put the new screen on the website (on GitHub)
+### Step 3: Put the new screen on the website (on GitHub)
 
-Do this step only after step 1, because the new screen needs the new storage places. You can also ask a Claude Code session to do this step for you.
+Do this step right after step 2. Between steps 2 and 3, do not click Track, Ignore or Dismiss anywhere on the site: the old screen saves those clicks in a place that the new screen does not read.
 
-1. Open https://github.com/hiroshiwald/worlddashboard/compare/main...claude/sharp-bell-cmvmm8 and log in to GitHub if it asks.
-2. Click the green button "Create pull request". A form opens. Click "Create pull request" again, at the bottom of the form.
-3. Wait 5 to 10 minutes. The automatic tests run. A green tick shows near the bottom of the page when they pass. If a red cross shows, stop and send the page link to a Claude Code session.
-4. Click "Merge pull request", then "Confirm merge".
-5. Wait about 5 minutes. Vercel updates the website by itself.
-6. Open https://worlddashboard.vercel.app and click "Entities". You see the new screen with To review, My list, Snoozed, Ignored and Duplicates.
+1. Go back to the GitHub page of step 1.
+2. Click "Merge pull request", then "Confirm merge".
+3. Wait about 5 minutes. Vercel updates the website by itself.
+4. Open https://worlddashboard.vercel.app. If you see "Admin login" at the top right, click it, type your admin password and click "Log in".
+5. Click "Entities". You see the new screen with To review, My list, Snoozed, Ignored and Duplicates.
 
-### Step 3: Check the other names of each name (a spreadsheet)
+### Step 4: Check the other names of each name (a spreadsheet)
 
 Some names hold another name by mistake, and some things have two entries. Do this step before you use Combine in Duplicates, because a name that is already combined cannot be combined again.
 
-1. Send a Claude Code session this request: "Run the alias review, as docs/entities-build-report.md section 2 step 3 says, and send me the spreadsheet."
+1. Send a Claude Code session this request: "Run the alias review, as docs/entities-build-report.md section 2 step 4 says, and send me the spreadsheet."
 2. Open the spreadsheet in Google Sheets or Excel. Each row is one name and one of its other names. In the first column ("decision"), write one word on each row:
    - **Combine**: the two names are one thing, for example "Fed" and "Federal Reserve". Count them together.
    - **Remove**: the other name belongs to another thing, for example "Hezbollah" as another name of "Lebanon". Take it away.
    - **Keep**: the other name is right. Change nothing.
-3. Send the spreadsheet back to the session with: "Apply my marks." It can give you one more text to paste in Neon, as in step 1.
+3. Send the spreadsheet back to the session with: "Apply my marks." It can give you one more text to paste in Neon, as in step 2.
 
 For the session: run `node scripts/alias-review.mjs https://worlddashboard.vercel.app`. It only reads the site and writes `alias-review.csv`. If the network blocks the site, ask to allow worlddashboard.vercel.app. To apply the marks, follow `docs/entities-spec.md` section 6.3.
 
-### Step 4: Test the well-known-name check
+### Step 5: Test the well-known-name check
 
 This test checks that the app removes the same well-known names that you removed by hand from the December 9 list.
 
 1. Find the 50 names that you removed from the December 9 list.
-2. Send them to a Claude Code session with: "Run release test 7.1 with these names, as docs/entities-build-report.md section 2 step 4 says."
+2. Send them to a Claude Code session with: "Run release test 7.1 with these names, as docs/entities-build-report.md section 2 step 5 says."
 
 The test can take up to 50 minutes. It passes when the app calls 40 or more of your 50 names well known, and 11 or more of the 13 names you kept not well known.
 
 For the session: put the names in a file as a list, for example `["John Bolton", "Christine Lagarde"]`, then run `FAME_REMOVED_NAMES=removed.json npx vitest run src/lib/server/__tests__/fame-release.test.ts`. If the network blocks them, ask to allow www.wikidata.org and wikimedia.org. "Inconclusive" means some Wikipedia lookups failed after 3 tries. Run it again later only when the reasons are timeouts, network errors, 429 or 5xx.
 
-### Step 5: Check To review yourself
+### Step 6: Check To review yourself
 
 1. On 3 different days, open To review.
 2. For each name, write yes or no: is it a real name, new to you, and not well known?
@@ -161,6 +169,6 @@ For the session: put the names in a file as a list, for example `["John Bolton",
 
 - **Hamas.** Hamas is no longer another name of Palestine. It is a name of its own. Gaza and West Bank stay in the built-in list, so their articles still count for Palestine.
 - **Undo after Snooze.** Undo now also puts back the snooze dates. A name that came back from a snooze keeps its "Back from snooze" mark after an Undo, and a snoozed name keeps its first snooze date.
-- **Search for early names.** Search now also finds a name that is on no list yet, for example a name that only 1 or 2 outlets named in the last 14 days.
+- **Search for early names.** Search now also finds a name that is on no list yet, for example a name that only 1 or 2 outlets named in the last 14 days, and every name the app has stored.
 - **Duplicates after Not the same.** Left as it is. A group can come back in Duplicates after you mark two of its names as not the same, when both look like a third name. Nothing is combined unless you click Combine, and "Not the same" on that group stops it for good.
 - **Topics with parts.** You asked to follow a topic such as Palestine together with its parts, such as Gaza and Hamas. I added it to the plan as a later item (`docs/entities-spec.md` section 8, item 8). I did not build it, because the build plan says to build no later items.

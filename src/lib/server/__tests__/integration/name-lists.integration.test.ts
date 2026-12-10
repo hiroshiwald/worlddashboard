@@ -167,6 +167,13 @@ describe.skipIf(!TEST_DATABASE_URL)("name lists integration (real Postgres)", ()
     ]);
   });
 
+  it("search finds a stored name that looks like a fragment: UK and Moody's", async () => {
+    await entity("UK", { fame: "famous" });
+    await entity("Moody's");
+    expect((await searchNames(sql!, "uk", NOW)).map((m) => [m.name, m.place])).toEqual([["UK", "well_known"]]);
+    expect((await searchNames(sql!, "moody", NOW)).map((m) => [m.name, m.place])).toEqual([["Moody's", "unlisted"]]);
+  });
+
   it("search shows a famous candidate with the name of an entity once", async () => {
     await entity("Iran", { attention: "watch" });
     await candidate("iran", "Iran", ["A"], { fame: "famous" });

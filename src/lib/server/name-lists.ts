@@ -306,7 +306,8 @@ async function loadListCandidates(sql: Sql, since30: string): Promise<NameInput[
 
 /** Names that can be in no list: unmerged entities with no level that never
  * came back from a snooze, and candidates that are not an entity. A
- * fragment is left out (spec 3.5 rule 1). */
+ * candidate that is a fragment is left out (spec 3.5 rule 1). An entity
+ * stays: it was stored on purpose, even with a short name such as UK. */
 async function loadUnlisted(sql: Sql, entityNames: Set<string>): Promise<NameInput[]> {
   const entityRows = await sql`
     SELECT id, canonical_name, type, attention, fame, wiki_title, wiki_pageviews_monthly,
@@ -317,8 +318,9 @@ async function loadUnlisted(sql: Sql, entityNames: Set<string>): Promise<NameInp
     SELECT name_norm, display_name, type_hint, fame, wiki_title, wiki_pageviews_monthly, first_seen_at,
            cardinality(source_names) AS outlets
     FROM entity_candidates`;
-  const candidates = candidateRows.map(toCandidateInput).filter((c) => !entityNames.has(fold(c.name)));
-  return [...entityRows.map(toEntityInput), ...candidates].filter((n) => !isFragment(n.name));
+  const candidates = candidateRows.map(toCandidateInput)
+    .filter((c) => !entityNames.has(fold(c.name)) && !isFragment(c.name));
+  return [...entityRows.map(toEntityInput), ...candidates];
 }
 
 /** Read-only. Every row the lists (and, with withUnlisted, the search)
