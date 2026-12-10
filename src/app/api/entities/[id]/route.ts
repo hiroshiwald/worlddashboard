@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/server/db";
 import type { Sql, SqlRow } from "@/lib/server/db";
 import { toEntityAdminJson, loadMentionsInWindow, loadSourcesInWindow, attachEntityRoles } from "@/lib/server/entity-admin";
+import { isLevel, setLevel, type Level, type SnoozeDates } from "@/lib/server/names";
 
 export const dynamic = "force-dynamic";
 
@@ -183,16 +184,34 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 const VALID_TYPES = new Set([
   "person", "company", "organization", "government_body", "armed_group",
   "political_party", "country", "region", "city", "product", "technology",
-  "financial_asset", "disease", "infrastructure", "other",
+  "financial_asset", "disease", "infrastructure", "event", "other",
 ]);
-const VALID_STATUSES = new Set(["tracked", "dismissed"]);
+// The old status values still arrive from the Newsfeed and the map.
+const STATUS_LEVEL: Record<string, Level> = { tracked: "watch", dismissed: "ignore" };
 const VALID_FAME = new Set(["unknown", "not_famous", "famous"]);
 
 interface EntityPatch {
   type?: string;
-  status?: string;
+  /** null clears the level; undefined leaves it. */
+  attention?: Level | null;
+  /** An Undo of a level change: the snooze dates to write with the level. */
+  restore?: SnoozeDates;
   fame?: string;
   fameLocked?: boolean;
+}
+
+// Only the ISO form that the server answers: Date.parse also takes "1".
+function isDateOrNull(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) return false;
+  return new Date(value).toISOString() === value;
+}
+
+// Both dates, and only with a level.
+function parseRestore(b: Record<string, unknown>): SnoozeDates | null {
+  if (!("attention" in b)) return null;
+  if (!isDateOrNull(b.snoozeAt) || !isDateOrNull(b.returnedAt)) return null;
+  return { snoozeAt: b.snoozeAt, returnedAt: b.returnedAt };
 }
 
 function parseEntityPatch(body: unknown): EntityPatch | null {
@@ -205,8 +224,17 @@ function parseEntityPatch(body: unknown): EntityPatch | null {
     patch.type = b.type;
   }
   if ("status" in b) {
-    if (typeof b.status !== "string" || !VALID_STATUSES.has(b.status)) return null;
-    patch.status = b.status;
+    if (typeof b.status !== "string" || !(b.status in STATUS_LEVEL)) return null;
+    patch.attention = STATUS_LEVEL[b.status];
+  }
+  if ("attention" in b) {
+    if (b.attention !== null && !isLevel(b.attention)) return null;
+    patch.attention = b.attention;
+  }
+  if ("snoozeAt" in b || "returnedAt" in b) {
+    const restore = parseRestore(b);
+    if (restore === null) return null;
+    patch.restore = restore;
   }
   if ("fame" in b) {
     if (typeof b.fame !== "string" || !VALID_FAME.has(b.fame)) return null;
@@ -231,20 +259,28 @@ function resolveFameLocked(patch: EntityPatch): boolean | null {
 
 /** Partial update via COALESCE: each column is set to its new value or, for
  * a field absent from the patch, left unchanged — a single query rather
- * than building a dynamic SET clause. */
-async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promise<SqlRow | null> {
+ * than building a dynamic SET clause. The level goes through setLevel,
+ * which writes status and followed from it. `before`: the snooze dates
+ * from before a level change, for its Undo; null without a level. */
+async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promise<{ row: SqlRow; before: SnoozeDates | null } | null> {
+  let before: SnoozeDates | null = null;
+  if (patch.attention !== undefined) {
+    let restore: SnoozeDates | null = null;
+    if (patch.restore !== undefined) restore = patch.restore;
+    before = await setLevel(sql, id, patch.attention, new Date(), restore);
+    if (before === null) return null;
+  }
   const rows = await sql`
     UPDATE entities SET
       type = COALESCE(${patch.type ?? null}, type),
-      status = COALESCE(${patch.status ?? null}, status),
-      followed = CASE ${patch.status ?? null}::text WHEN 'tracked' THEN true WHEN 'dismissed' THEN false ELSE followed END,
       fame = COALESCE(${patch.fame ?? null}, fame),
       fame_locked = COALESCE(${resolveFameLocked(patch)}, fame_locked)
     WHERE id = ${id}
     RETURNING id, canonical_name, type, status, aliases, fame, fame_locked,
               wiki_title, wiki_sitelinks, wiki_pageviews_monthly, fame_checked_at, first_seen_at
   `;
-  return rows[0] ?? null;
+  if (rows.length === 0) return null;
+  return { row: rows[0], before };
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -274,5 +310,5 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const updated = await applyEntityPatch(sql, id, patch);
   if (updated === null) return NextResponse.json({ error: "Entity not found" }, { status: 404 });
 
-  return NextResponse.json(toEntityAdminJson(updated));
+  return NextResponse.json({ ...toEntityAdminJson(updated.row), before: updated.before });
 }

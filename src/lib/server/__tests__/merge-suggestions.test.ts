@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { assembleMergeSuggestions, computeReason, loadMergeSuggestions } from "../merge-suggestions";
+import { assembleMergeSuggestions, computeReason, loadMergeSuggestions, storedAlias } from "../merge-suggestions";
 import type { MergeEntity } from "../../soft-merge";
 import type { Sql, SqlRow } from "../db";
 
 function ent(id: string, name: string, extra: Partial<MergeEntity> = {}): MergeEntity {
-  return { id, name, type: "org", aliases: [], wikiTitle: null, mentions: 0, ...extra };
+  return { id, name, type: "org", aliases: [], wikiTitle: null, notAliases: [], mentions: 0, ...extra };
 }
 
 function row(id: number, name: string, extra: SqlRow = {}): SqlRow {
@@ -31,6 +31,19 @@ describe("computeReason", () => {
   });
 });
 
+describe("storedAlias", () => {
+  it("names the first name that is stored as another name of a group member", () => {
+    const korea = [ent("1", "South Korea", { aliases: ["Korea"] }), ent("2", "Korea")];
+    expect(storedAlias(korea)).toEqual({ name: "Korea", of: "South Korea" });
+    expect(storedAlias([...korea].reverse())).toEqual({ name: "Korea", of: "South Korea" });
+  });
+  it("is null when no member stores another member's name", () => {
+    const a = ent("1", "USA", { wikiTitle: "United States" });
+    const b = ent("2", "US", { wikiTitle: "United States" });
+    expect(storedAlias([a, b])).toBeNull();
+  });
+});
+
 describe("assembleMergeSuggestions", () => {
   const entities = [
     row(1, "Russia", { aliases: ["Russland"], wiki_title: "Russia" }),
@@ -47,6 +60,7 @@ describe("assembleMergeSuggestions", () => {
       ["2", 3, "candidate"],
     ]);
     expect(group.reason).toBe("alias+wiki");
+    expect(group.storedAlias).toEqual({ name: "Russland", of: "Russia" });
   });
 
   it("applies limit and treats missing counts as 0", () => {
@@ -54,6 +68,32 @@ describe("assembleMergeSuggestions", () => {
     expect(assembleMergeSuggestions(more, [], 50)).toHaveLength(2);
     expect(assembleMergeSuggestions(more, [], 1)).toHaveLength(1);
     expect(assembleMergeSuggestions(more, [], 50)[0].canonical.mentions14d).toBe(0);
+  });
+
+  it("puts the name equal to its own wiki title first (spec 3.9)", () => {
+    const aoc = [
+      row(1, "AOC", { wiki_title: "Alexandria Ocasio-Cortez" }),
+      row(2, "Alexandria Ocasio-Cortez", { wiki_title: "Alexandria Ocasio-Cortez" }),
+    ];
+    const mentions = [{ entity_id: 1, mentions: 21 }, { entity_id: 2, mentions: 18 }];
+    const [group] = assembleMergeSuggestions(aoc, mentions, 50);
+    expect(group.canonical.name).toBe("Alexandria Ocasio-Cortez");
+    expect(group.wikiTitle).toBe("Alexandria Ocasio-Cortez");
+  });
+
+  it("without an own title, more mentions and then the longer name come first", () => {
+    const pair = [row(1, "Fed", { aliases: ["Federal Reserve"] }), row(2, "Federal Reserve")];
+    const byMentions = assembleMergeSuggestions(pair, [{ entity_id: 1, mentions: 5 }], 50);
+    expect(byMentions[0].canonical.name).toBe("Fed");
+    expect(byMentions[0].wikiTitle).toBeNull();
+    expect(assembleMergeSuggestions(pair, [], 50)[0].canonical.name).toBe("Federal Reserve");
+  });
+
+  it("orders groups by summed mentions before the limit", () => {
+    const more = [...entities, row(4, "Fed", { aliases: ["Federal Reserve"] }), row(5, "Federal Reserve")];
+    const mentions = [{ entity_id: 1, mentions: 9 }, { entity_id: 4, mentions: 4 }, { entity_id: 5, mentions: 7 }];
+    const groups = assembleMergeSuggestions(more, mentions, 1);
+    expect(groups.map((g) => g.canonical.name)).toEqual(["Federal Reserve"]);
   });
 
   it("does not suggest merges for names differing only by number", () => {

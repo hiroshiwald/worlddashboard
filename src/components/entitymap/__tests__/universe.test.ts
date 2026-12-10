@@ -32,8 +32,8 @@ describe("parseEmerging", () => {
 describe("nameRequest", () => {
   it("accepts and dismisses a candidate through /api/candidates", () => {
     const cand = item("Lionfish", ["x"]);
-    expect(nameRequest(cand, "track")).toEqual({ method: "POST", url: "/api/candidates", body: { nameNorm: "Lionfish", action: "accept", type: "person" } });
-    expect(nameRequest(cand, "ignore").body).toEqual({ nameNorm: "Lionfish", action: "dismiss" });
+    expect(nameRequest(cand, "track")).toEqual({ method: "POST", url: "/api/candidates", body: { nameNorm: "Lionfish", attention: "watch" } });
+    expect(nameRequest(cand, "ignore").body).toEqual({ nameNorm: "Lionfish", attention: "ignore" });
   });
 
   it("patches an entity's status", () => {

@@ -1,4 +1,4 @@
-import { buildMergeGroups, sharesNameOrAlias, sharesWikiTitle, type MergeEntity } from "../soft-merge";
+import { buildMergeGroups, foldCountry, sharesNameOrAlias, sharesWikiTitle, type MergeEntity } from "../soft-merge";
 import type { Sql, SqlRow } from "./db";
 
 export type MergeReason = "alias" | "wiki" | "alias+wiki";
@@ -15,9 +15,19 @@ export interface MergeSuggestionMember extends MergeSuggestionEntity {
 }
 
 export interface MergeSuggestionGroup {
+  /** The main name: first in main-name order (docs/entities-spec.md 1.6). */
   canonical: MergeSuggestionEntity;
   members: MergeSuggestionMember[];
   reason: MergeReason;
+  /** The Wikipedia title that 2 or more members share, else null. */
+  wikiTitle: string | null;
+  /** The first member name stored as another name of a member, else null. */
+  storedAlias: StoredAlias | null;
+}
+
+export interface StoredAlias {
+  name: string;
+  of: string;
 }
 
 interface Candidate extends MergeEntity {
@@ -43,6 +53,33 @@ export function computeReason(members: MergeEntity[]): MergeReason {
   return wiki ? "wiki" : "alias";
 }
 
+/** Pure. The Wikipedia title that 2 or more members share, else null. */
+export function sharedWikiTitle(members: MergeEntity[]): string | null {
+  for (let i = 0; i < members.length; i += 1) {
+    for (let j = i + 1; j < members.length; j += 1) {
+      if (sharesWikiTitle(members[i], members[j])) return members[i].wikiTitle;
+    }
+  }
+  return null;
+}
+
+/** Pure. The first member name that another member stores as an alias, else null. */
+export function storedAlias(members: MergeEntity[]): StoredAlias | null {
+  for (const owner of members) {
+    const aliases = owner.aliases.map((alias) => foldCountry(alias));
+    for (const other of members) {
+      if (other !== owner && aliases.includes(foldCountry(other.name))) {
+        return { name: other.name, of: owner.name };
+      }
+    }
+  }
+  return null;
+}
+
+function summedMentions(memberIds: string[], byId: Map<string, Candidate>): number {
+  return memberIds.reduce((sum, id) => sum + (byId.get(id) as Candidate).mentions, 0);
+}
+
 function toCandidate(row: SqlRow, mentions: Map<string, number>): Candidate {
   const id = String(row.id);
   return {
@@ -52,6 +89,7 @@ function toCandidate(row: SqlRow, mentions: Map<string, number>): Candidate {
     status: String(row.status),
     aliases: Array.isArray(row.aliases) ? row.aliases.map(String) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: mentions.get(id) ?? 0,
   };
 }
@@ -69,7 +107,8 @@ export function assembleMergeSuggestions(
   }
   const candidates = entityRows.map((row) => toCandidate(row, mentions));
   const byId = new Map(candidates.map((c) => [c.id, c]));
-  return buildMergeGroups(candidates)
+  return buildMergeGroups(candidates, "main-name")
+    .sort((a, b) => summedMentions(b.memberIds, byId) - summedMentions(a.memberIds, byId))
     .slice(0, limit)
     .map((group) => {
       const members = group.memberIds.map((id) => byId.get(id) as Candidate);
@@ -84,6 +123,8 @@ export function assembleMergeSuggestions(
           status: m.status,
         })),
         reason: computeReason(members),
+        wikiTitle: sharedWikiTitle(members),
+        storedAlias: storedAlias(members),
       };
     });
 }
@@ -92,7 +133,7 @@ export function assembleMergeSuggestions(
 export async function loadMergeSuggestions(sql: Sql, limit: number, now: Date): Promise<MergeSuggestionGroup[]> {
   const since = new Date(now.getTime() - WINDOW_MS).toISOString();
   const entityRows = await sql`
-    SELECT id, canonical_name, type, status, aliases, wiki_title
+    SELECT id, canonical_name, type, status, aliases, not_aliases, wiki_title
     FROM entities WHERE status <> 'dismissed'`;
   const mentionRows = await sql`
     SELECT ae.entity_id, COUNT(DISTINCT ae.article_id) AS mentions

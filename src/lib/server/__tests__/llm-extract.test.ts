@@ -441,6 +441,13 @@ describe("fetchBatchResults: entity/relation/prominence parsing (via a succeeded
     expect(article1.find((c) => c.display === "Gaza")).toMatchObject({ typeHint: "region" }); // legacy "place" fallback
   });
 
+  it("keeps the event type", async () => {
+    const line = resultLine("0", succeededResult(JSON.stringify([{ index: 0, entities: [{ name: "Airshow China", type: "event" }] }])));
+    mockFetchOnce(textResponse(200, line));
+    const results = await fetchBatchResults("https://x/results") as { byChunk: Map<number, { candidates: Map<number, unknown[]> }> };
+    expect(results.byChunk.get(0)!.candidates.get(0)).toEqual([expect.objectContaining({ display: "Airshow China", typeHint: "event" })]);
+  });
+
   it("keeps an entity with an unrecognized type, downgraded to 'other'", async () => {
     const line = resultLine("0", succeededResult(JSON.stringify([{ index: 0, entities: [{ name: "Unknown Thing", type: "planet" }] }])));
     mockFetchOnce(textResponse(200, line));

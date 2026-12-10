@@ -14,6 +14,7 @@ function makeEntity(overrides: Partial<MergeEntity> & { id: string }): MergeEnti
     type: "country",
     aliases: [],
     wikiTitle: null,
+    notAliases: [],
     mentions: 1,
     ...overrides,
   };
@@ -101,6 +102,27 @@ describe("buildMergeGroups", () => {
     expect(groups).toEqual([
       { canonicalId: "a", memberIds: ["a", "b"], otherNames: ["Ukraine Govt"] },
     ]);
+  });
+
+  it("main-name order breaks a tie on title, mentions and length A to Z", () => {
+    const [group] = buildMergeGroups([
+      makeEntity({ id: "1", name: "Bcd", wikiTitle: "Shared" }),
+      makeEntity({ id: "2", name: "Abc", wikiTitle: "Shared" }),
+    ], "main-name");
+    expect(group.memberIds).toEqual(["2", "1"]);
+  });
+
+  it("forms no group after a No, from either side, even with a shared wikiTitle or alias", () => {
+    for (const notAliases of [["Kyiv Govt"], ["kyiv govt."]]) {
+      expect(buildMergeGroups([
+        makeEntity({ id: "b", name: "Ukraine Govt", wikiTitle: "Ukraine", notAliases }),
+        makeEntity({ id: "a", name: "Kyiv Govt", wikiTitle: "Ukraine", aliases: ["Ukraine Govt"] }),
+      ])).toEqual([]);
+    }
+    expect(buildMergeGroups([
+      makeEntity({ id: "b", name: "Ukraine Govt", wikiTitle: "Ukraine" }),
+      makeEntity({ id: "a", name: "Kyiv Govt", wikiTitle: "Ukraine", notAliases: ["Ukraine Govt"] }),
+    ])).toEqual([]);
   });
 
   it("does not merge across types even with a shared wikiTitle", () => {
@@ -341,6 +363,7 @@ function randomEntities(rand: () => number, count: number, maxAliases: number): 
     type: pick(TYPES),
     aliases: Array.from({ length: Math.floor(rand() * (maxAliases + 1)) }, () => pick(POOL)),
     wikiTitle: rand() < 0.4 ? null : pick(POOL),
+    notAliases: [],
     mentions: Math.floor(rand() * 4),
   }));
 }

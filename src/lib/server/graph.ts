@@ -182,6 +182,7 @@ function toMergeEntity(row: SqlRow, mentions14d: number): MergeEntity {
     type: String(row.type),
     aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: mentions14d,
   };
 }
@@ -245,7 +246,7 @@ async function loadPopulation(sql: Sql, since: string): Promise<SqlRow[]> {
       ) DESC, l.id
       LIMIT ${MAX_CANDIDATES}
     )
-    SELECT id, canonical_name, type, status, followed, aliases, fame, wiki_title FROM entities
+    SELECT id, canonical_name, type, status, followed, aliases, not_aliases, fame, wiki_title FROM entities
     WHERE status = 'tracked' OR id IN (SELECT id FROM top_candidates)`;
 }
 

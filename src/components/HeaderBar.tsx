@@ -29,7 +29,6 @@ interface HeaderBarProps {
   mode?: "db" | "live";
   lastIngestAt?: string | null;
   refreshState?: "idle" | "collecting" | "fresh";
-  candidateCount: number;
   session: SessionState;
 }
 
@@ -183,7 +182,6 @@ export default function HeaderBar({
   mode,
   lastIngestAt,
   refreshState,
-  candidateCount,
   session,
 }: HeaderBarProps) {
   return (
@@ -293,7 +291,7 @@ export default function HeaderBar({
                 activeTab === tab.key ? t.tabActive : t.tabInactive
               }`}
             >
-              {tab.key === "entities" && candidateCount > 0 ? `${tab.label} (${candidateCount})` : tab.label}
+              {tab.label}
             </button>
           ))}
         </div>

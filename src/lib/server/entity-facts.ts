@@ -73,6 +73,20 @@ export function groupMembersById(entities: MergeEntity[]): Map<string, string[]>
   return members;
 }
 
+/** Pure. Adds each combined entity (merged_into set) to its main's group,
+ * so the main's growth counts the member's hourly counts. */
+export function joinCombined(
+  membersById: Map<string, string[]>,
+  combined: { id: string; mainId: string }[],
+): Map<string, string[]> {
+  const joined = new Map(membersById);
+  for (const { id, mainId } of combined) {
+    const group = [...(joined.get(mainId) ?? [mainId]), id];
+    for (const member of group) joined.set(member, group);
+  }
+  return joined;
+}
+
 function membersOf(id: string, membersById: Map<string, string[]>): string[] {
   return membersById.get(id) ?? [id];
 }
@@ -166,15 +180,18 @@ function toMergeEntity(row: SqlRow): MergeEntity {
     type: String(row.type),
     aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
     wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: 0,
   };
 }
 
 async function loadMergeMembers(sql: Sql): Promise<Map<string, string[]>> {
   const rows = await sql`
-    SELECT id, canonical_name, type, aliases, wiki_title
+    SELECT id, canonical_name, type, aliases, not_aliases, wiki_title
     FROM entities WHERE status <> 'dismissed'`;
-  return groupMembersById(rows.map(toMergeEntity));
+  const combinedRows = await sql`SELECT id, merged_into FROM entities WHERE merged_into IS NOT NULL`;
+  const combined = combinedRows.map((row) => ({ id: String(row.id), mainId: String(row.merged_into) }));
+  return joinCombined(groupMembersById(rows.map(toMergeEntity)), combined);
 }
 
 export async function loadEntityFacts(sql: Sql, ids: string[], now: Date): Promise<Map<string, EntityFacts>> {

@@ -1,9 +1,7 @@
 "use client";
 
-// Shared by EntitiesTable and CandidateTable — identical Prev/Next footer,
-// just a different noun in the count label. The page-size control is
-// opt-in (pageSizeOptions/onPageSizeChange/pageSize all required together)
-// so CandidateTable's fixed client-side page keeps its unchanged shape.
+// The Prev/Next footer of EntitiesTable. The page-size control is opt-in
+// (pageSizeOptions/onPageSizeChange/pageSize all required together).
 interface PaginationFooterProps {
   offset: number;
   count: number;

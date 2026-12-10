@@ -42,29 +42,10 @@ interface UseDashboardTableReturn {
   getSortArrow: (key: ColumnKey) => string;
   handleEntityClick: (name: string) => void;
   clearFilters: () => void;
-  candidateCount: number;
-  handleCandidatesChanged: (count: number) => void;
   panelEntityId: number | null;
   setPanelEntityId: (id: number | null) => void;
   mapFocus: MapFocus;
   openOnMap: (focus: MapFocus) => void;
-}
-
-// Never throws: a non-ok response, a malformed body, or a network error all
-// resolve to a 0 count (and warn) rather than leaving the badge unset.
-async function fetchCandidateCount(): Promise<number> {
-  try {
-    const res = await fetch("/api/candidates", { cache: "no-store" });
-    if (!res.ok) {
-      console.warn(`[useDashboardTable] /api/candidates returned ${res.status}, defaulting count to 0`);
-      return 0;
-    }
-    const data = await res.json();
-    return Array.isArray(data.candidates) ? data.candidates.length : 0;
-  } catch (err) {
-    console.warn("[useDashboardTable] /api/candidates fetch failed, defaulting count to 0", err);
-    return 0;
-  }
 }
 
 // Resolves a clicked name to a tracked entity id. Returns null (and warns)
@@ -132,7 +113,7 @@ function sortItems(items: FeedItem[], sort: SortConfig): FeedItem[] {
 
 // Exception to 50-line rule: 8 state variables + 2 effects + 3 memos +
 // 5 handlers make further reduction below 50 counterproductive. Pure
-// helpers (matchesText, filterItems, sortItems, fetchCandidateCount,
+// helpers (matchesText, filterItems, sortItems,
 // resolveEntityIdByName) are already extracted above; remaining code is
 // React state/effect wiring that must stay co-located with the hook.
 export function useDashboardTable(): UseDashboardTableReturn {
@@ -148,7 +129,6 @@ export function useDashboardTable(): UseDashboardTableReturn {
   const [entityFilter, setEntityFilter] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("newsfeed");
-  const [candidateCount, setCandidateCount] = useState(0);
   const [panelEntityId, setPanelEntityId] = useState<number | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocus>(null);
   const openOnMap = useCallback((focus: MapFocus) => {
@@ -160,12 +140,6 @@ export function useDashboardTable(): UseDashboardTableReturn {
   useEffect(() => {
     const saved = localStorage.getItem("wd-theme");
     if (saved === "dark") setDark(true);
-  }, []);
-
-  useEffect(() => {
-    // Fire-and-forget: fetchCandidateCount has its own try/catch and always
-    // resolves (never rejects), so there's nothing further to catch here.
-    fetchCandidateCount().then(setCandidateCount);
   }, []);
 
   const toggleTheme = () => {
@@ -234,7 +208,6 @@ export function useDashboardTable(): UseDashboardTableReturn {
     setSearchQuery, setCategoryFilter, setEntityFilter, setActiveTab,
     categories, filteredItems, sortedItems, t,
     toggleTheme, handleSort, getSortArrow, handleEntityClick, clearFilters,
-    candidateCount, handleCandidatesChanged: setCandidateCount,
     panelEntityId, setPanelEntityId,
     mapFocus, openOnMap,
   };

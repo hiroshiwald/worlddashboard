@@ -15,8 +15,9 @@ describe("isGuarded", () => {
   it.each([
     ["POST", "/api/activity"],
     ["POST", "/api/candidates"],
-    ["POST", "/api/candidates/bulk"],
     ["POST", "/api/signals"],
+    ["POST", "/api/entities/combine"],
+    ["POST", "/api/entities/separate"],
     ["PATCH", "/api/entities/12"],
     ["POST", "/api/activity/"],
   ])("guards %s %s", (method, path) => {
@@ -66,6 +67,10 @@ describe("middleware", () => {
     const res = await middleware(req("PATCH", "/api/entities/5"));
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "Admin login required" });
+  });
+
+  it.each(["/api/entities/combine", "/api/entities/separate"])("returns 401 for POST %s with no cookie", async (path) => {
+    expect((await middleware(req("POST", path))).status).toBe(401);
   });
 
   it("returns 401 with a bad cookie", async () => {

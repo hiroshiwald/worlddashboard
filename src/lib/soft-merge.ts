@@ -4,6 +4,8 @@ export interface MergeEntity {
   type: string;
   aliases: string[];
   wikiTitle: string | null;
+  /** Names the owner said are not this entity (a stored No). */
+  notAliases: string[];
   mentions: number;
 }
 
@@ -15,13 +17,13 @@ export interface MergeGroup {
 
 const ROMAN_NUMERAL = /\b(?:VIII|VII|VI|IV|IX|III|II|V|X|I)\b/gi;
 
-function normalizeName(name: string): string {
+export function normalizeName(name: string): string {
   return name.replace(/\./g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 // Folds country abbreviations so "US Navy" and "United States Navy" compare equal.
 // Used for name/alias comparison only, never for Wikipedia titles.
-function foldCountry(name: string): string {
+export function foldCountry(name: string): string {
   const normalized = normalizeName(name);
   if (normalized === "us" || normalized === "usa" || normalized === "u s") {
     return "united states";
@@ -64,6 +66,10 @@ function assertValidEntity(e: MergeEntity): void {
   );
   requireValid(e.wikiTitle === null || typeof e.wikiTitle === "string", "wikiTitle");
   requireValid(
+    Array.isArray(e.notAliases) && e.notAliases.every((name) => typeof name === "string"),
+    "notAliases",
+  );
+  requireValid(
     typeof e.mentions === "number" && Number.isFinite(e.mentions) && e.mentions >= 0,
     "mentions",
   );
@@ -99,8 +105,17 @@ export function sharesWikiTitle(a: MergeEntity, b: MergeEntity): boolean {
   return title.length > 0 && title === normalizeName(b.wikiTitle);
 }
 
+// A stored No: one entity's not_aliases holds the other's name.
+function refuses(a: MergeEntity, b: MergeEntity): boolean {
+  const name = foldCountry(b.name);
+  return a.notAliases.some((notAlias) => foldCountry(notAlias) === name);
+}
+
 function canJoin(a: MergeEntity, b: MergeEntity): boolean {
   if (a.type !== b.type) {
+    return false;
+  }
+  if (refuses(a, b) || refuses(b, a)) {
     return false;
   }
   const linked = sharesFoldedName(a, b) || sharesNameOrAlias(a, b) || sharesWikiTitle(a, b);
@@ -204,6 +219,30 @@ function compareCanonical(a: MergeEntity, b: MergeEntity): number {
   return 0;
 }
 
+function isOwnWikiTitle(e: MergeEntity): boolean {
+  return e.wikiTitle !== null && normalizeName(e.name) === normalizeName(e.wikiTitle);
+}
+
+// Main-name order (docs/entities-spec.md 1.6): a name equal to its own
+// Wikipedia title, then more mentions, then the longer name, then A to Z.
+function compareMainName(a: MergeEntity, b: MergeEntity): number {
+  const aOwn = isOwnWikiTitle(a);
+  if (aOwn !== isOwnWikiTitle(b)) {
+    return aOwn ? -1 : 1;
+  }
+  if (a.mentions !== b.mentions) {
+    return b.mentions - a.mentions;
+  }
+  if (a.name.length !== b.name.length) {
+    return b.name.length - a.name.length;
+  }
+  const byName = a.name.localeCompare(b.name);
+  if (byName !== 0) return byName;
+  return compareCanonical(a, b);
+}
+
+export type GroupOrder = "display" | "main-name";
+
 function toMergeGroup(ranked: MergeEntity[]): MergeGroup {
   const [canonical, ...rest] = ranked;
   return {
@@ -213,12 +252,16 @@ function toMergeGroup(ranked: MergeEntity[]): MergeGroup {
   };
 }
 
-export function buildMergeGroups(entities: MergeEntity[]): MergeGroup[] {
+/** `display` (the default) keeps the canonical choice every tab shows.
+ * `main-name` puts the main name first, for the owner's Combine. */
+export function buildMergeGroups(entities: MergeEntity[], order: GroupOrder = "display"): MergeGroup[] {
   entities.forEach((e) => assertValidEntity(e));
   assertUniqueIds(entities);
+  let compare = compareCanonical;
+  if (order === "main-name") compare = compareMainName;
   return findComponents(entities)
     .filter((members) => members.length >= 2 && isConsistent(members))
-    .map((members) => [...members].sort(compareCanonical))
-    .sort((a, b) => compareCanonical(a[0], b[0]))
+    .map((members) => [...members].sort(compare))
+    .sort((a, b) => compare(a[0], b[0]))
     .map(toMergeGroup);
 }

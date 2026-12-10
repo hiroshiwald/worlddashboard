@@ -7,6 +7,7 @@ export default defineConfig({
     environment: "node",
     globals: true,
     include: ["src/**/__tests__/**/*.test.{ts,tsx}"],
+    globalSetup: ["./vitest.global-setup.ts"],
   },
   resolve: {
     alias: {
