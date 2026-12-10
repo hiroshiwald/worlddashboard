@@ -30,23 +30,43 @@ function toMergedInto(value: unknown): number | null {
   return Number(value);
 }
 
+/** The snooze clock of a name: when its snooze started, and when it came back. */
+export interface SnoozeDates {
+  snoozeAt: string | null;
+  returnedAt: string | null;
+}
+
+function isoOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return new Date(value as string | Date).toISOString();
+}
+
 /** Sets the level and its derived columns. Snooze starts the snooze clock
- * and clears an earlier return. Returns false when no entity has the id. */
-export async function setLevel(sql: Sql, id: number, attention: Level | null, now: Date): Promise<boolean> {
-  const rows = await sql`SELECT merged_into FROM entities WHERE id = ${id}`;
-  if (rows.length === 0) return false;
+ * and clears an earlier return. `restore` (an Undo) writes the snooze dates
+ * from before the change instead. Returns those dates from before this
+ * change, for an Undo, or null when no entity has the id. */
+export async function setLevel(
+  sql: Sql, id: number, attention: Level | null, now: Date, restore: SnoozeDates | null = null,
+): Promise<SnoozeDates | null> {
+  const rows = await sql`SELECT merged_into, snooze_at, returned_at FROM entities WHERE id = ${id}`;
+  if (rows.length === 0) return null;
   const cols = levelColumns(attention, toMergedInto(rows[0].merged_into));
   const snooze = attention === "snooze";
+  const restoring = restore !== null;
+  let restored: SnoozeDates = { snoozeAt: null, returnedAt: null };
+  if (restore !== null) restored = restore;
   await sql`
     UPDATE entities SET
       attention = ${attention},
       status = ${cols.status},
       followed = ${cols.followed},
-      snooze_at = CASE WHEN ${snooze}::boolean THEN ${now.toISOString()}::timestamptz ELSE snooze_at END,
-      returned_at = CASE WHEN ${snooze}::boolean THEN NULL ELSE returned_at END
+      snooze_at = CASE WHEN ${restoring}::boolean THEN ${restored.snoozeAt}::timestamptz
+        WHEN ${snooze}::boolean THEN ${now.toISOString()}::timestamptz ELSE snooze_at END,
+      returned_at = CASE WHEN ${restoring}::boolean THEN ${restored.returnedAt}::timestamptz
+        WHEN ${snooze}::boolean THEN NULL ELSE returned_at END
     WHERE id = ${id}
   `;
-  return true;
+  return { snoozeAt: isoOrNull(rows[0].snooze_at), returnedAt: isoOrNull(rows[0].returned_at) };
 }
 
 export const SNOOZE_DAYS = 7;
@@ -92,7 +112,10 @@ export const MAX_COMBINE = 50;
 export type NameError = { ok: false; status: 404 | 409; error: string };
 export type NameResult = { ok: true } | NameError;
 /** A combine also gives the main's level before and after, for its Undo. */
-export type CombineResult = { ok: true; previousLevel: Level | null; level: Level | null } | NameError;
+/** `previousDates`: the main's snooze dates before the Combine changed its level, else null. */
+export type CombineResult =
+  | { ok: true; previousLevel: Level | null; level: Level | null; previousDates: SnoozeDates | null }
+  | NameError;
 
 const LEVEL_RANK: Record<Level, number> = { priority: 2, watch: 1, snooze: 0, ignore: 0 };
 
@@ -147,7 +170,8 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
 
   const mainLevel = toLevel(rows.get(mainId)!.attention);
   const level = combinedLevel(mainLevel, memberIds.map((id) => toLevel(rows.get(id)!.attention)));
-  if (level !== mainLevel) await setLevel(sql, mainId, level, now);
+  let previousDates: SnoozeDates | null = null;
+  if (level !== mainLevel) previousDates = await setLevel(sql, mainId, level, now);
   const cols = levelColumns(null, mainId);
   await sql`
     WITH rec AS (
@@ -171,7 +195,7 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
     UPDATE entities SET merged_into = ${mainId}, status = ${cols.status}, followed = ${cols.followed}
     WHERE id = ANY(${memberIds}::bigint[])
   `;
-  return { ok: true, previousLevel: mainLevel, level };
+  return { ok: true, previousLevel: mainLevel, level, previousDates };
 }
 
 // Restores the member's own links and takes back from the main each link

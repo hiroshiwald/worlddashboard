@@ -34,7 +34,7 @@ The names you ignored, A to Z. Ignore applies to every spelling of the name and 
 
 ### Duplicates
 
-Groups of names that may be one thing. Combine counts all their articles under the first name. Not the same keeps them apart, and the app does not suggest them together again, with one exception (open question 3). A click on a row lets you uncheck a name or pick the main name.
+Groups of names that may be one thing. Combine counts all their articles under the first name. Not the same keeps them apart, and the app does not suggest them together again, with one exception (open question 2). A click on a row lets you uncheck a name or pick the main name.
 
 ![Duplicates](entities-report/duplicates.png)
 
@@ -67,41 +67,80 @@ A visitor who is not logged in sees the lists, but no buttons, no checkboxes and
 
 ## 2. What you must do to go live
 
-Do these steps in this order.
+Do these steps in this order. Steps 1 and 2 must be done on the same day: step 1 first.
 
-1. **Apply migration 013 to the production database.** Do this before you deploy, because the new code reads the new columns. Run this command, with your production database address:
+### Step 1: Add the new parts to your database
 
-   ```bash
-   DATABASE_URL="<your production database URL>" node scripts/migrate.mjs
+The new screen saves levels and other data in new places in your database. You add them once, by hand, as you did for earlier updates.
+
+1. Open this page: https://github.com/hiroshiwald/worlddashboard/blob/claude/sharp-bell-cmvmm8/migrations/013_entity_decisions.sql
+2. Click the "Copy raw file" button (two squares, above the text, on the right).
+3. Log in to Neon at https://console.neon.tech and open the project of the site.
+4. Click "SQL Editor" in the left menu.
+5. Paste the text into the editor. Click "Run".
+6. Delete the text in the editor. Paste this line, then click "Run":
+
+   ```sql
+   INSERT INTO schema_migrations (version, applied_at) VALUES ('013_entity_decisions.sql', now());
    ```
 
-2. **Merge the branch** `claude/sharp-bell-cmvmm8` into `main`.
-3. **Deploy** the site.
-4. **Run the alias review** against the live site. It only reads data. It writes the file `alias-review.csv`:
+   This line records that the update is done, so it is never added twice.
 
-   ```bash
-   node scripts/alias-review.mjs https://<your live site>
-   ```
+7. If a red error shows at any point, stop. Do not run it again. Send the error text to a Claude Code session.
 
-   In the `decision` column, mark each row Combine, Remove or Keep. Then give the file to a build session. It applies each Combine and writes migration 014 for each Remove. Do this before you use Combine in the Duplicates view, because a name that is already combined cannot be combined again.
+The site that runs now keeps working after this step.
 
-5. **Run test 7.1** (the fame check). It needs the 50 names that were removed from the Dec 9 list. Those names are not in the repository. Put them in a file as a list, for example `["John Bolton", "Christine Lagarde", ...]`, and run:
+### Step 2: Put the new code on the live site
 
-   ```bash
-   FAME_REMOVED_NAMES=removed.json npx vitest run src/lib/server/__tests__/fame-release.test.ts
-   ```
+1. Open https://github.com/hiroshiwald/worlddashboard/compare/main...claude/sharp-bell-cmvmm8
+2. Click "Create pull request", then "Create pull request" again.
+3. Wait until the checks at the bottom show a green tick. This takes a few minutes. If a red cross shows, stop and send the page link to a Claude Code session.
+4. Click "Merge pull request", then "Confirm merge".
+5. Wait about 5 minutes. The site updates by itself.
+6. Open https://worlddashboard.vercel.app/ and click the Entities tab. You see the new screen.
 
-   It passes when 40 or more of the 50 removed names are well known and 11 or more of the 13 kept names are not. Report the two numbers that it prints. The run can take up to 50 minutes.
+### Step 3: Check the other names of each name
 
-   If it stops with "Inconclusive", some Wikipedia lookups failed, even after 3 tries. That is not a fame result. The message gives the reason for each name. Run the test again later only when the reasons are timeouts, network errors, 429 or 5xx. Other reasons, such as 403 or an unexpected answer, will fail the same way again: report them.
+Some names hold another name by mistake, for example "Fed" as another name of "Federal Reserve". Do this step before you use Combine in Duplicates, because a name that is already combined cannot be combined again.
 
-6. **Run test 7.2** (precision). On 3 days, label each name in To review: is it real, new and not well known? Release at 80 percent. Below that, report each kind of failure before anyone adds a rule.
+1. Start a Claude Code session on the repository worlddashboard. Send it this request:
+
+   > Run `node scripts/alias-review.mjs https://worlddashboard.vercel.app` and send me the file alias-review.csv. It only reads the site.
+
+   If the session asks to allow the address worlddashboard.vercel.app, allow it.
+
+2. Open the file in Google Sheets or Excel. Each row is one name and one of its other names. In the first column ("decision"), write one word on each row:
+   - **Combine**: the two names are one thing. Count them together.
+   - **Remove**: the other name is wrong. Take it away.
+   - **Keep**: the other name is right. Change nothing.
+3. Save the file. Send it to a Claude Code session with this request:
+
+   > Apply my marks in this alias review file, as docs/entities-spec.md section 6.3 says.
+
+### Step 4: Test the well-known-name check (test 7.1)
+
+This test checks that the app removes the same well-known names that you removed by hand from the December 9 list.
+
+1. Find the 50 names that you removed from the December 9 list.
+2. Start a Claude Code session on the repository worlddashboard. Send it the 50 names and this request:
+
+   > Run release test 7.1 with these 50 names, as docs/entities-build-report.md section 2 step 4 says. Tell me the two numbers and whether it passed.
+
+The test can take up to 50 minutes. It passes when the app calls 40 or more of your 50 names well known, and 11 or more of the 13 names you kept not well known. If it says "Inconclusive", the session tells you if you can run it again later.
+
+For the session: put the names in a file as a list, for example `["John Bolton", "Christine Lagarde"]`, then run `FAME_REMOVED_NAMES=removed.json npx vitest run src/lib/server/__tests__/fame-release.test.ts`. "Inconclusive" means some Wikipedia lookups failed after 3 tries. Run it again later only when the reasons are timeouts, network errors, 429 or 5xx.
+
+### Step 5: Test the To review list (test 7.2)
+
+1. On 3 different days, open To review.
+2. For each name, write yes or no: is it a real name, new to you, and not well known?
+3. If 80 or more of each 100 names get a yes, the release passes. If fewer, send the list of names with a no to a build session before anyone adds a new rule.
 
 ## 3. What I decided alone, what I skipped, and open questions
 
 ### Decisions
 
-- Search finds the names in To review, My list, Snoozed and Ignored, and the names the app calls well known. It does not find a name that has no level and is not in To review (for example, a name that only 2 outlets named).
+- Search finds the names in To review, My list, Snoozed and Ignored, and the names the app calls well known. It does not find a name that has no level and is not in To review (open question 1).
 - The Duplicates view says why it suggests a group: the same Wikipedia page, or a name that is stored as another name of the other.
 - Each news run checks up to 40 new names against Wikipedia, inside the time the run already had.
 - A combined name keeps its level, but it shows only under its main name ("Also called").
@@ -120,14 +159,17 @@ Do these steps in this order.
 
 ### Known limits
 
-- **Undo after Snooze.** Undo puts back the level, but not the snooze date. Two cases: (1) You snooze a name that came back from a snooze, then press Undo. The name loses its "Back from snooze" mark, and it can drop out of every list and out of search. It is still under the Tracked link. (2) You change a snoozed name to Watch, then press Undo. The 7-day snooze starts again from today. A fix needs a change to how the app saves a level, so I left it for you to decide.
 - **Undo of a No.** A No also removes each name from the other name's stored "other names" (spec 3.3). Undo takes back the No, but it does not put back those other names. The same is true for Undo of Not the same in Duplicates, and for Undo of a Separate, because a Separate also stores a No.
 - **Counts of new names from before the release.** The app links a new name to its articles only from this release on. A name in To review that the app first saw before the release shows 0 mentions for its older articles. If you set a level on it, those older articles stay unlinked.
 - **Undo on a brand-new name.** When you set a level on a name in To review that the app has not stored as a name yet, the app stores it. Undo then removes the level, but the stored name has no Wikipedia check and no articles of its own yet, so it can leave To review until the next news runs bring it back.
 
+### Your answers of December 10
+
+- **Hamas.** Hamas is no longer another name of Palestine. It is a name of its own. Gaza and West Bank stay in the built-in list, so their articles still count for Palestine.
+- **Undo after Snooze.** Undo now also puts back the snooze dates. A name that came back from a snooze keeps its "Back from snooze" mark after an Undo, and a snoozed name keeps its first snooze date.
+- **Topics with parts.** You asked to follow a topic such as Palestine together with its parts, such as Gaza and Hamas. I added it to the plan as a later item (`docs/entities-spec.md` section 8, item 8). I did not build it, because the build plan says to build no later items.
+
 ### Open questions
 
-1. The built-in name list makes "Gaza", "West Bank" and "Hamas" other names of Palestine. Migration 013 stops the Wikipedia import from joining them, but the built-in list still tags Gaza articles as Palestine. Do you want me to remove these three from the built-in list?
-2. Should search also find names that have no level and are not in To review?
-3. When names A and B are each like a third name C, the app can still show A and B in one group after you mark them Not the same. Is that acceptable?
-4. Should Undo also put back the snooze date (see Known limits)?
+1. **Search for early names.** Today search finds only names that are on a list or in To review. A name reaches To review when 3 outlets name it. So a name that only 1 or 2 outlets named cannot be found. Example: you read about a new company, search for it, and see nothing, but the app has seen it in 2 articles. Should search also show these early names, so you can mark one Watch before it reaches To review? My suggestion: yes, because the tab is for finding names early.
+2. **Duplicates after Not the same.** Example: the app sees "United Fidelity Bank", "United Fidelity" and "Fidelity Bank". You mark "United Fidelity" and "Fidelity Bank" as not the same. Both still look like "United Fidelity Bank", so Duplicates can still show all three in one group. Nothing is combined unless you click Combine, and Not the same on that group stops it for good. To stop it sooner, I must change the rule that makes the groups, which the build plan told me not to change. My suggestion: leave it as it is.

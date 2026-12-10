@@ -2,6 +2,7 @@
 // 4.1, 4.2). Type-only imports: no server code reaches the client bundle.
 export type { Level } from "@/lib/server/names";
 export type { AlsoCalled, IgnoredRow, ListKey, NameLists, NameRow, Place, SearchMatch } from "@/lib/server/name-lists";
+export type { SnoozeDates } from "@/lib/server/names";
 import type { Level } from "@/lib/server/names";
 import type { ListKey } from "@/lib/server/name-lists";
 

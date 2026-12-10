@@ -798,6 +798,10 @@ describe("mergeAliases", () => {
     expect(mergeAliases([], [], "Ukraine", ["Kyiv"])).not.toContain("Kyiv");
   });
 
+  it("does not give Palestine the name Hamas, which is a name of its own", () => {
+    expect(mergeAliases([], [], "Palestine", [])).not.toContain("Hamas");
+  });
+
   it("skips a duplicate candidate already present (case/diacritic-insensitive)", () => {
     const result = mergeAliases(["kremlin"], [], "Russia", []);
     // COUNTRY_DICT's Russia entry has alias "Kremlin" — already present via

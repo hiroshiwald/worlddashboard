@@ -62,7 +62,7 @@ describe("POST /api/candidates", () => {
       if (call.query.includes("SELECT name_norm, display_name, type_hint")) return [candidateRow];
       if (call.query.includes("INSERT INTO entities")) return entityRows.insert;
       if (call.query.includes("SELECT id FROM entities WHERE canonical_name")) return entityRows.existing;
-      if (call.query.includes("SELECT merged_into FROM entities")) return [{ merged_into: null }];
+      if (call.query.includes("SELECT merged_into, snooze_at, returned_at FROM entities")) return [{ merged_into: null, snooze_at: null, returned_at: null }];
       return [];
     };
   }

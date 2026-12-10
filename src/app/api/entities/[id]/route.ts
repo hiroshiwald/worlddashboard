@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/server/db";
 import type { Sql, SqlRow } from "@/lib/server/db";
 import { toEntityAdminJson, loadMentionsInWindow, loadSourcesInWindow, attachEntityRoles } from "@/lib/server/entity-admin";
-import { isLevel, setLevel, type Level } from "@/lib/server/names";
+import { isLevel, setLevel, type Level, type SnoozeDates } from "@/lib/server/names";
 
 export const dynamic = "force-dynamic";
 
@@ -194,8 +194,22 @@ interface EntityPatch {
   type?: string;
   /** null clears the level; undefined leaves it. */
   attention?: Level | null;
+  /** An Undo of a level change: the snooze dates to write with the level. */
+  restore?: SnoozeDates;
   fame?: string;
   fameLocked?: boolean;
+}
+
+function isDateOrNull(value: unknown): value is string | null {
+  if (value === null) return true;
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+// Both dates, and only with a level.
+function parseRestore(b: Record<string, unknown>): SnoozeDates | null {
+  if (!("attention" in b)) return null;
+  if (!isDateOrNull(b.snoozeAt) || !isDateOrNull(b.returnedAt)) return null;
+  return { snoozeAt: b.snoozeAt, returnedAt: b.returnedAt };
 }
 
 function parseEntityPatch(body: unknown): EntityPatch | null {
@@ -214,6 +228,11 @@ function parseEntityPatch(body: unknown): EntityPatch | null {
   if ("attention" in b) {
     if (b.attention !== null && !isLevel(b.attention)) return null;
     patch.attention = b.attention;
+  }
+  if ("snoozeAt" in b || "returnedAt" in b) {
+    const restore = parseRestore(b);
+    if (restore === null) return null;
+    patch.restore = restore;
   }
   if ("fame" in b) {
     if (typeof b.fame !== "string" || !VALID_FAME.has(b.fame)) return null;
@@ -239,11 +258,15 @@ function resolveFameLocked(patch: EntityPatch): boolean | null {
 /** Partial update via COALESCE: each column is set to its new value or, for
  * a field absent from the patch, left unchanged — a single query rather
  * than building a dynamic SET clause. The level goes through setLevel,
- * which writes status and followed from it. */
-async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promise<SqlRow | null> {
+ * which writes status and followed from it. `before`: the snooze dates
+ * from before a level change, for its Undo; null without a level. */
+async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promise<{ row: SqlRow; before: SnoozeDates | null } | null> {
+  let before: SnoozeDates | null = null;
   if (patch.attention !== undefined) {
-    const found = await setLevel(sql, id, patch.attention, new Date());
-    if (!found) return null;
+    let restore: SnoozeDates | null = null;
+    if (patch.restore !== undefined) restore = patch.restore;
+    before = await setLevel(sql, id, patch.attention, new Date(), restore);
+    if (before === null) return null;
   }
   const rows = await sql`
     UPDATE entities SET
@@ -254,7 +277,8 @@ async function applyEntityPatch(sql: Sql, id: number, patch: EntityPatch): Promi
     RETURNING id, canonical_name, type, status, aliases, fame, fame_locked,
               wiki_title, wiki_sitelinks, wiki_pageviews_monthly, fame_checked_at, first_seen_at
   `;
-  return rows[0] ?? null;
+  if (rows.length === 0) return null;
+  return { row: rows[0], before };
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -284,5 +308,5 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const updated = await applyEntityPatch(sql, id, patch);
   if (updated === null) return NextResponse.json({ error: "Entity not found" }, { status: 404 });
 
-  return NextResponse.json(toEntityAdminJson(updated));
+  return NextResponse.json({ ...toEntityAdminJson(updated.row), before: updated.before });
 }

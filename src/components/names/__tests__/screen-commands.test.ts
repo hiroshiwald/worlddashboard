@@ -104,7 +104,9 @@ describe("makeCommands", () => {
     const sent: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       sent.push(`${init.method} ${url} ${String(init.body)}`);
-      const body = url === "/api/entities/combine" ? { ok: true, previousLevel: "watch", level: "priority" } : { ok: true };
+      const dates = { snoozeAt: null, returnedAt: null };
+      let body: object = { ok: true, before: dates };
+      if (url === "/api/entities/combine") body = { ok: true, previousLevel: "watch", level: "priority", previousDates: dates };
       return { ok: true, status: 200, text: async () => JSON.stringify(body) };
     }));
     try {
@@ -113,7 +115,7 @@ describe("makeCommands", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(sent.at(-1)).toBe('PATCH /api/entities/9 {"attention":"watch"}');
+    expect(sent.at(-1)).toBe('PATCH /api/entities/9 {"attention":"watch","snoozeAt":null,"returnedAt":null}');
   });
 
   it("keeps the first group for the Undo of a group action", () => {

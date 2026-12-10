@@ -350,3 +350,9 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What it affected: `screen-commands.ts` and tests only. No change in behavior.
 - Verification: review run wf_c23d14ee-aac (8 agents, no errors) found no behavior defect and 2 rule or test gaps; both skeptics confirmed each; both are fixed here. tsc, 1682 tests (1 skip), the build and 24 Playwright checks pass.
 - Build progress: all stages built and verified. Next: the owner applies the go-live steps in `docs/entities-build-report.md` section 2.
+
+## 2026-12-10 Entities build: the owner's answers to the open questions
+- What changed: (1) Hamas is no longer a built-in alias of Palestine, and migration 013 moves Hamas to Palestine's not_aliases with Gaza and West Bank. Gaza and West Bank stay in the built-in list. (2) Undo puts back the snooze dates: `setLevel` returns the dates from before the change and takes optional dates to restore; PATCH `/api/entities/:id` accepts `snoozeAt` and `returnedAt` (both, and only with `attention`) and answers `before`; combine answers `previousDates`. The Undo of a level and of a Separate sends them back. (3) Report section 2 rewritten as plain steps for the owner (Neon SQL Editor, GitHub merge page, requests to send to a Claude Code session). Open questions 2 and 3 rewritten with examples. (4) Spec section 8 item 8: topics with parts.
+- What it affected: `entity-dictionaries.ts`, migration 013, `names.ts`, the combine and `[id]` routes, `name-requests.ts`, the report and the spec.
+- Decisions made alone: (1) The Undo of a level on a candidate stays a plain PATCH to no level, because a candidate has no snooze dates. (2) Topics with parts is a Later item (handoff 8.4). Evidence for it: the built-in list joins capitals, Gaza, West Bank and Hezbollah to larger names, and Brussels to two of them.
+- Gotchas: the candidates route test fakes SQL by matching its text, so the new SELECT of `setLevel` needed a new match.

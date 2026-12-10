@@ -416,6 +416,34 @@ describe("PATCH /api/entities/[id]", () => {
     expect((await PATCH(patchRequest({ attention: "tracked" }), { params: { id: "1" } })).status).toBe(400);
   });
 
+  it("answers the snooze dates from before a level change, for its Undo", async () => {
+    const before = { snooze_at: new Date("2026-11-20T00:00:00Z"), returned_at: null };
+    currentSql = makeMockSql(() => [entityRow(before)]).sql;
+    const res = await PATCH(patchRequest({ attention: "watch" }), { params: { id: "1" } });
+    expect((await res.json()).before).toEqual({ snoozeAt: "2026-11-20T00:00:00.000Z", returnedAt: null });
+  });
+
+  it("writes the snooze dates that an Undo sends", async () => {
+    const { sql, calls } = makeMockSql(() => [entityRow()]);
+    currentSql = sql;
+    const dates = { snoozeAt: "2026-11-20T00:00:00.000Z", returnedAt: "2026-11-27T00:00:00.000Z" };
+    const res = await PATCH(patchRequest({ attention: null, ...dates }), { params: { id: "1" } });
+    expect(res.status).toBe(200);
+    const update = calls.find((c) => c.query.includes("attention ="))!;
+    expect(update.values).toEqual(expect.arrayContaining([true, dates.snoozeAt, dates.returnedAt]));
+  });
+
+  it("400s on snooze dates without a level, with one date only, or with a bad date", async () => {
+    currentSql = makeMockSql(() => [entityRow()]).sql;
+    const bodies = [
+      { snoozeAt: null, returnedAt: null },
+      { attention: "watch", snoozeAt: null },
+      { attention: "watch", snoozeAt: "soon", returnedAt: null },
+      { attention: "watch", snoozeAt: 5, returnedAt: null },
+    ];
+    for (const body of bodies) expect((await PATCH(patchRequest(body), { params: { id: "1" } })).status).toBe(400);
+  });
+
   it("404s on a level for an unknown id", async () => {
     currentSql = makeMockSql(() => []).sql;
     const res = await PATCH(patchRequest({ attention: "watch" }), { params: { id: "999" } });
@@ -463,7 +491,7 @@ describe("PATCH /api/entities/[id]", () => {
       id: 1, canonicalName: "Russia", type: "country", status: "tracked", aliases: [],
       fame: "famous", fameLocked: true, wikiTitle: "Russia", wikiSitelinks: 200,
       wikiPageviewsMonthly: 500000, fameCheckedAt: "2026-07-20T00:00:00.000Z",
-      firstSeenAt: "2026-07-01T00:00:00.000Z",
+      firstSeenAt: "2026-07-01T00:00:00.000Z", before: null,
     });
   });
 });

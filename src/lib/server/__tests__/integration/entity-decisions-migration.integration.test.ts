@@ -66,14 +66,14 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     expect(await entity("Iran")).toMatchObject({ aliases: ["Persia"], wiki_title: "Iran" });
   });
 
-  it("moves Gaza and West Bank off Palestine and Brussels off Belgium, keeping other aliases", async () => {
-    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "west bank"] });
+  it("moves Gaza, West Bank and Hamas off Palestine and Brussels off Belgium, keeping other aliases", async () => {
+    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "west bank", "HAMAS"] });
     await insertEntity("Belgium", { aliases: ["Brussels", "Kingdom of Belgium"] });
     await applyMigrations(pool!, only013);
 
     const palestine = await entity("Palestine");
     expect(palestine.aliases).toEqual(["State of Palestine"]);
-    expect(palestine.not_aliases).toEqual(["Gaza", "West Bank"]);
+    expect(palestine.not_aliases).toEqual(["Gaza", "West Bank", "Hamas"]);
     const belgium = await entity("Belgium");
     expect(belgium.aliases).toEqual(["Kingdom of Belgium"]);
     expect(belgium.not_aliases).toEqual(["Brussels"]);

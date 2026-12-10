@@ -183,3 +183,4 @@ Build the layout, text, keys and behavior of docs/entities-mockup.html in React,
 5. Removal of `status` and `followed`.
 6. A type control on the Entity map and Network tabs.
 7. A backfill of `candidate_articles`.
+8. Topics with parts. A name can hold other names as its parts. Example: Palestine holds Gaza, West Bank and Hamas. Each part keeps its own level and its own count. The topic shows its parts and their total. This link replaces the built-in aliases that now join a place or a group to a larger name: capitals to countries (Paris to France), Gaza and West Bank to Palestine, Hezbollah to Lebanon, and Brussels to both Belgium and the European Union.

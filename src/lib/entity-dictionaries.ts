@@ -22,7 +22,7 @@ export const COUNTRY_DICT: DictEntry[] = [
   { name: "Iran", aliases: ["Iranian", "Tehran"], type: "country" },
   { name: "Iraq", aliases: ["Iraqi", "Baghdad"], type: "country" },
   { name: "Israel", aliases: ["Israeli", "Tel Aviv", "Jerusalem"], type: "country" },
-  { name: "Palestine", aliases: ["Palestinian", "Gaza", "West Bank", "Hamas"], type: "country" },
+  { name: "Palestine", aliases: ["Palestinian", "Gaza", "West Bank"], type: "country" },
   { name: "Saudi Arabia", aliases: ["Saudi", "Riyadh"], type: "country" },
   { name: "Turkey", aliases: ["Turkish", "Ankara", "Turkiye"], type: "country" },
   { name: "Egypt", aliases: ["Egyptian", "Cairo"], type: "country" },

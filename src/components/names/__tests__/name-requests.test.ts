@@ -8,6 +8,7 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let nextId = 100;
 let failedPatches = 0;
+const BEFORE = { snoozeAt: "2026-11-20T00:00:00.000Z", returnedAt: "2026-11-27T00:00:00.000Z" };
 
 function respond(status: number, body: unknown) {
   return { ok: status < 400, status, text: async () => JSON.stringify(body) };
@@ -25,15 +26,18 @@ beforeEach(() => {
       failedPatches -= 1;
       return respond(503, { error: "Database unavailable" });
     }
+    if (url === "/api/entities/66") return respond(200, { ok: true });
+    if (init.method === "PATCH") return respond(200, { ok: true, before: BEFORE });
     if (body.mainId === 409) return respond(409, { error: "Separate AOC first." });
-    if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch" });
+    if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch", previousDates: BEFORE });
     if (url === "/api/entities/combine" && body.mainId === 9) return respond(200, { ok: true });
-    if (url === "/api/entities/combine" && body.mainId === 10) return respond(200, { ok: true, previousLevel: "snooze", level: "watch" });
-    if (url === "/api/entities/combine" && body.mainId === 11) return respond(200, { ok: true, previousLevel: "priority", level: "priority" });
+    if (url === "/api/entities/combine" && body.mainId === 10) return respond(200, { ok: true, previousLevel: "snooze", level: "watch", previousDates: BEFORE });
+    if (url === "/api/entities/combine" && body.mainId === 11) return respond(200, { ok: true, previousLevel: "priority", level: "priority", previousDates: null });
+    if (url === "/api/entities/combine" && body.mainId === 12) return respond(200, { ok: true, previousLevel: null, level: "watch" });
     if (body.mainId === 503) return respond(503, { error: "Database unavailable" });
     if (body.mainId === 401) return respond(401, { error: "Unauthorized" });
     if (body.mainId === 504) throw new TypeError("Failed to fetch");
-    if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch" });
+    if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch", previousDates: null });
     return respond(200, { ok: true });
   }));
 });
@@ -52,8 +56,12 @@ describe("level steps", () => {
     await runSteps(undo);
     expect(sent()).toEqual([
       'PATCH /api/entities/7 {"attention":"ignore"}',
-      'PATCH /api/entities/7 {"attention":"watch"}',
+      'PATCH /api/entities/7 {"attention":"watch","snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}',
     ]);
+  });
+
+  it("throws on a level answer without the snooze dates", async () => {
+    await expect(runSteps([levelStep(entity(66), "watch")])).rejects.toThrow("Unexpected response");
   });
 
   it("posts a candidate and undoes with a PATCH of the new id to no level", async () => {
@@ -92,12 +100,13 @@ describe("combine, No and separate", () => {
     await runSteps(undo);
     expect(sent().slice(1)).toEqual([
       'POST /api/entities/separate {"id":2,"fromId":8,"undo":true}',
-      'PATCH /api/entities/8 {"attention":null}',
+      'PATCH /api/entities/8 {"attention":null,"snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}',
     ]);
   });
 
-  it("throws on a combine answer without the levels", async () => {
+  it("throws on a combine answer without the levels or the main's snooze dates", async () => {
     await expect(runSteps([combineStep(entity(9), [entity(2)])])).rejects.toThrow("Unexpected response");
+    await expect(runSteps([combineStep(entity(12), [entity(2)])])).rejects.toThrow("Unexpected response");
   });
 
   it("separates a combined name; undo removes the stored No, then combines again", async () => {
@@ -117,7 +126,7 @@ describe("combine, No and separate", () => {
     expect(sent()).toEqual([
       'POST /api/entities/separate {"id":5,"fromId":10,"undo":true}',
       'POST /api/entities/combine {"mainId":10,"memberIds":[5]}',
-      'PATCH /api/entities/10 {"attention":"snooze"}',
+      'PATCH /api/entities/10 {"attention":"snooze","snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}',
     ]);
   });
 
@@ -136,7 +145,7 @@ describe("combine, No and separate", () => {
     expect((error as StepsError).retry).toBe(true);
     calls = [];
     await runSteps((error as StepsError).remaining);
-    expect(sent()).toEqual(['PATCH /api/entities/10 {"attention":"snooze"}']);
+    expect(sent()).toEqual(['PATCH /api/entities/10 {"attention":"snooze","snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}']);
   });
 
   it("combines a duplicate group with a No for each unchecked name, and undoes each request", async () => {
@@ -180,7 +189,7 @@ describe("runSteps", () => {
     expect(remaining).toEqual([failing, last]);
     calls = [];
     await runSteps(undo);
-    expect(sent()).toEqual(['PATCH /api/entities/1 {"attention":null}']);
+    expect(sent()).toEqual(['PATCH /api/entities/1 {"attention":null,"snoozeAt":"2026-11-20T00:00:00.000Z","returnedAt":"2026-11-27T00:00:00.000Z"}']);
   });
 
   it("says a failed step can work later on a network error, a 5xx or a 401, and not on a 409", async () => {

@@ -1,4 +1,4 @@
-import { isLevel, type Level, type NameTarget } from "./types";
+import { isLevel, type Level, type NameTarget, type SnoozeDates } from "./types";
 
 // The screen's write requests (docs/entities-spec.md 4.3 to 4.5, 5.4 to
 // 5.6). A Step sends its requests and returns the Steps that undo them.
@@ -43,8 +43,28 @@ function idOf(body: unknown): number {
   return id;
 }
 
-async function patchLevel(id: number, attention: Level | null): Promise<void> {
-  await send(`/api/entities/${id}`, "PATCH", { attention });
+function isDateOrNull(value: unknown): boolean {
+  if (value === null) return true;
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+/** The snooze dates in an answer. Throws when they are not there. */
+function snoozeDates(value: unknown): SnoozeDates {
+  const v = value as { snoozeAt?: unknown; returnedAt?: unknown } | null;
+  if (typeof value !== "object" || v === null || !isDateOrNull(v.snoozeAt) || !isDateOrNull(v.returnedAt)) {
+    throw new Error("Unexpected response: no snooze dates");
+  }
+  return { snoozeAt: v.snoozeAt as string | null, returnedAt: v.returnedAt as string | null };
+}
+
+/** Sets a level. `restore` (an Undo) also writes the snooze dates from before
+ * the change, so a snooze keeps its first day and a return keeps its mark.
+ * Returns the snooze dates from before this change, for its Undo. */
+async function patchLevel(id: number, attention: Level | null, restore: SnoozeDates | null): Promise<SnoozeDates> {
+  let body: object = { attention };
+  if (restore !== null) body = { attention, ...restore };
+  const answer = await send(`/api/entities/${id}`, "PATCH", body);
+  return snoozeDates((answer as { before?: unknown } | null)?.before);
 }
 
 async function decideCandidate(nameNorm: string, attention: Level | null): Promise<number> {
@@ -57,22 +77,23 @@ export async function ensureId(target: NameTarget): Promise<number> {
   return decideCandidate(target.nameNorm as string, null);
 }
 
-function patchStep(id: number, attention: Level | null): Step {
+function patchStep(id: number, attention: Level | null, restore: SnoozeDates | null): Step {
   return async () => {
-    await patchLevel(id, attention);
+    await patchLevel(id, attention, restore);
     return [];
   };
 }
 
-/** Sets a level. Undo puts back the old level (a candidate's is none). */
+/** Sets a level. Undo puts back the old level and snooze dates. A candidate
+ * had neither: its Undo sets no level. */
 export function levelStep(target: NameTarget, attention: Level): Step {
   return async () => {
     if (target.id === null) {
       const id = await decideCandidate(target.nameNorm as string, attention);
-      return [patchStep(id, null)];
+      return [patchStep(id, null, null)];
     }
-    await patchLevel(target.id, attention);
-    return [patchStep(target.id, target.attention)];
+    const before = await patchLevel(target.id, attention, null);
+    return [patchStep(target.id, target.attention, before)];
   };
 }
 
@@ -87,25 +108,34 @@ function levelOrNull(value: unknown): value is Level | null {
   return value === null || isLevel(value);
 }
 
-/** The combine answer: the main's level before, and after (spec 3.2). */
-function combinedLevels(body: unknown): { previousLevel: Level | null; level: Level | null } {
-  const b = body as { previousLevel?: unknown; level?: unknown } | null;
+/** The combine answer: the main's level before and after (spec 3.2), and
+ * its snooze dates from before when the combine changed its level. */
+interface Combined {
+  previousLevel: Level | null;
+  level: Level | null;
+  previousDates: SnoozeDates | null;
+}
+
+function combinedLevels(body: unknown): Combined {
+  const b = body as { previousLevel?: unknown; level?: unknown; previousDates?: unknown } | null;
   if (b === null || !levelOrNull(b.previousLevel) || !levelOrNull(b.level)) {
     throw new Error("Unexpected response: no combined level");
   }
-  return { previousLevel: b.previousLevel, level: b.level };
+  let previousDates: SnoozeDates | null = null;
+  if (b.previousDates !== null) previousDates = snoozeDates(b.previousDates);
+  return { previousLevel: b.previousLevel, level: b.level, previousDates };
 }
 
-async function combine(mainId: number, memberIds: number[]): Promise<{ previousLevel: Level | null; level: Level | null }> {
+async function combine(mainId: number, memberIds: number[]): Promise<Combined> {
   return combinedLevels(await send("/api/entities/combine", "POST", { mainId, memberIds }));
 }
 
 /** Undo separates each name, and puts back the main's level when the combine raised it. */
 function combineIdsStep(mainId: number, memberIds: number[]): Step {
   return async () => {
-    const { previousLevel, level } = await combine(mainId, memberIds);
+    const { previousLevel, level, previousDates } = await combine(mainId, memberIds);
     const undo = memberIds.map((id) => separateStep(id, mainId, true));
-    if (previousLevel !== level) undo.push(patchStep(mainId, previousLevel));
+    if (previousLevel !== level) undo.push(patchStep(mainId, previousLevel, previousDates));
     return undo;
   };
 }
@@ -137,17 +167,21 @@ export function noStep(a: NameTarget, b: NameTarget): Step {
 }
 
 /** The rest of a Separate's undo: combine again, then put back `mainLevel`
- * when the combine answers another level. One request per step, so a retry
- * after a failure sends only the requests that did not run. The level PATCH
- * reads the level of the last combine answer; it runs only after a combine. */
+ * and the main's snooze dates when the combine answers another level. One
+ * request per step, so a retry after a failure sends only the requests that
+ * did not run. The level PATCH reads the last combine answer; it runs only
+ * after a combine. */
 function recombineSteps(mainId: number, id: number, mainLevel: Level | null): Step[] {
   let level: Level | null = mainLevel;
+  let dates: SnoozeDates | null = null;
   const combineAgain: Step = async () => {
-    level = (await combine(mainId, [id])).level;
+    const answer = await combine(mainId, [id]);
+    level = answer.level;
+    if (answer.previousDates !== null) dates = answer.previousDates;
     return [];
   };
   const restoreLevel: Step = async () => {
-    if (level !== mainLevel) await patchLevel(mainId, mainLevel);
+    if (level !== mainLevel) await patchLevel(mainId, mainLevel, dates);
     return [];
   };
   return [combineAgain, restoreLevel];

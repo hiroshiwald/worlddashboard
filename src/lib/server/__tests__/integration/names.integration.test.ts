@@ -119,8 +119,28 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       expect(await entityRow(member)).toMatchObject({ attention: "watch", status: "dismissed", followed: false });
     });
 
-    it("returns false for an unknown id", async () => {
-      expect(await setLevel(sql!, 999, "watch", NOW)).toBe(false);
+    it("returns null for an unknown id", async () => {
+      expect(await setLevel(sql!, 999, "watch", NOW)).toBeNull();
+    });
+
+    it("returns the snooze dates from before, and an Undo puts them back", async () => {
+      const id = await insertEntity("Kestrel Basin");
+      const old = new Date("2026-11-20T00:00:00Z");
+      const back = new Date("2026-11-27T00:00:00Z");
+      await sql!`UPDATE entities SET snooze_at = ${old}, returned_at = ${back} WHERE id = ${id}`;
+      const before = await setLevel(sql!, id, "snooze", NOW);
+      expect(before).toEqual({ snoozeAt: old.toISOString(), returnedAt: back.toISOString() });
+      expect(await entityRow(id)).toMatchObject({ snooze_at: NOW, returned_at: null });
+      await setLevel(sql!, id, null, new Date("2026-12-11T00:00:00Z"), before);
+      expect(await entityRow(id)).toMatchObject({ attention: null, snooze_at: old, returned_at: back });
+    });
+
+    it("an Undo to Snooze keeps the first snooze date, so the 7 days do not start again", async () => {
+      const id = await insertEntity("Kestrel Basin");
+      await setLevel(sql!, id, "snooze", NOW);
+      const before = await setLevel(sql!, id, "watch", new Date("2026-12-11T00:00:00Z"));
+      await setLevel(sql!, id, "snooze", new Date("2026-12-12T00:00:00Z"), before);
+      expect(await entityRow(id)).toMatchObject({ attention: "snooze", snooze_at: NOW, returned_at: null });
     });
   });
 
@@ -190,7 +210,7 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       await linkAll(m1, [a1, a2, a3]);
       await linkAll(m2, [a1, a2, a5]);
 
-      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({ ok: true, previousLevel: null, level: null });
+      expect(await combineEntities(sql!, main, [m1, m2], NOW)).toEqual({ ok: true, previousLevel: null, level: null, previousDates: null });
       expect(await links(main)).toEqual([a1, a2, a3, a4, a5]);
       expect(await links(m1)).toEqual([]);
       expect(await entityRow(m2)).toMatchObject({ status: "dismissed", followed: false });
@@ -206,7 +226,9 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       await sql!`INSERT INTO entity_mentions_hourly (entity_id, bucket, mentions, source_count)
                  VALUES (${main}, '2026-12-10T10:00:00Z', 2, 1), (${member}, '2026-12-10T09:00:00Z', 5, 1)`;
 
-      expect(await combineEntities(sql!, main, [member], NOW)).toEqual({ ok: true, previousLevel: null, level: "watch" });
+      expect(await combineEntities(sql!, main, [member], NOW)).toEqual({
+        ok: true, previousLevel: null, level: "watch", previousDates: { snoozeAt: null, returnedAt: null },
+      });
       expect(await entityRow(main)).toMatchObject({ attention: "watch", status: "tracked", followed: true });
       expect((await entityRow(member)).attention).toBe("watch");
       const facts = await loadEntityFacts(sql!, [String(main)], NOW);

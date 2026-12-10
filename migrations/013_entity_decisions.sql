@@ -57,9 +57,10 @@ UPDATE entities
 SET not_aliases = not_aliases || aliases, aliases = '{}', wiki_title = NULL
 WHERE canonical_name IN ('Fed', 'EU') OR canonical_name ~ '^Iran\s*[-–—]$';
 
+-- Hamas is a name of its own (owner decision, Dec 10).
 UPDATE entities
-SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) NOT IN ('gaza', 'west bank')),
-    not_aliases = not_aliases || ARRAY['Gaza', 'West Bank']
+SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) NOT IN ('gaza', 'west bank', 'hamas')),
+    not_aliases = not_aliases || ARRAY['Gaza', 'West Bank', 'Hamas']
 WHERE canonical_name = 'Palestine';
 
 UPDATE entities
