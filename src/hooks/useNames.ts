@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { NameLists, SearchMatch } from "@/components/names/types";
+import type { Focus, NameLists, SearchMatch } from "@/components/names/types";
 import { runSteps, StepsError, type Step } from "@/components/names/name-requests";
 import { isIgnoredRow, isMatch, isNameRow } from "@/components/names/name-shapes";
 
@@ -109,58 +109,60 @@ export interface NameActions {
   errors: string[];
   toast: string | null;
   canUndo: boolean;
-  /** `key` is the row the cursor goes back to after an Undo (mockup save(ids)). */
-  run: (steps: Step[], text: string, key: string) => Promise<void>;
-  /** Resolves to the action's row key when its Undo ran, else null. */
-  undo: () => Promise<string | null>;
+  /** `focus` is the row the cursor goes back to after an Undo (mockup save(ids)). */
+  run: (steps: Step[], text: string, focus: Focus) => Promise<void>;
+  /** Resolves to the action's row when its Undo ran, else null. */
+  undo: () => Promise<Focus | null>;
   dismissErrors: () => void;
   dismissToast: () => void;
 }
 
 interface UndoEntry {
   steps: Step[];
-  key: string;
+  focus: Focus;
 }
 
 export const BUSY_MESSAGE = "The last change is still being saved. Try again in a moment.";
+export const UNDO_GONE_MESSAGE = "This change can no longer be undone.";
 
 /** What Undo keeps after a failed run: the undo of an action's finished
- * steps, or the steps of an Undo that did not run, to try them again. */
+ * steps, or the steps of an Undo that did not run when they can work later. */
 function keptAfterFailure(e: unknown, isUndo: boolean): Step[] {
   if (!(e instanceof StepsError)) return [];
-  if (isUndo) return e.remaining;
-  return e.undo;
+  if (!isUndo) return e.undo;
+  if (e.retry) return e.remaining;
+  return [];
 }
 
-/** Runs one action's steps in sequence. Success pushes its Undo and shows
- * the toast. A failure stops the steps, keeps the Undo of the steps that
- * finished, and shows the error (spec 5.7). Either way `onChanged` reloads
- * the lists, so the screen shows the truth. One run at a time: a second
- * one is refused with a message. */
-export function useNameActions(onChanged: () => void): NameActions {
+function failureMessages(e: unknown, isUndo: boolean): string[] {
+  const message = messageOf(e, "The request failed");
+  if (isUndo && e instanceof StepsError && !e.retry) return [message, UNDO_GONE_MESSAGE];
+  return [message];
+}
+
+/** Runs steps in sequence, one run at a time, and keeps the Undo stack. A
+ * failure stops the steps, keeps what can still be undone, and shows the
+ * error (spec 5.7). Either way `onChanged` reloads, so the screen shows the truth. */
+function useStepRunner(onChanged: () => void) {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
   const [undoCount, setUndoCount] = useState(0);
   const undoStack = useRef<UndoEntry[]>([]);
   const busyRef = useRef(false);
+  const addErrors = useCallback((messages: string[]) => setErrors((prev) => [...prev, ...messages]), []);
 
-  /** True when every step ran. */
-  const execute = useCallback(async (steps: Step[], text: string | null, key: string): Promise<boolean> => {
+  /** True when every step ran. An action's undo goes on the stack; an Undo's does not. */
+  const execute = useCallback(async (steps: Step[], focus: Focus, isUndo: boolean): Promise<boolean> => {
     busyRef.current = true;
     setBusy(true);
-    setToast(null);
     try {
       const undo = await runSteps(steps);
-      if (text !== null) {
-        undoStack.current.push({ steps: undo, key });
-        setToast(text);
-      }
+      if (!isUndo) undoStack.current.push({ steps: undo, focus });
       return true;
     } catch (e) {
-      const kept = keptAfterFailure(e, text === null);
-      if (kept.length > 0) undoStack.current.push({ steps: kept, key });
-      setErrors((prev) => [...prev, messageOf(e, "The request failed")]);
+      const kept = keptAfterFailure(e, isUndo);
+      if (kept.length > 0) undoStack.current.push({ steps: kept, focus });
+      addErrors(failureMessages(e, isUndo));
       return false;
     } finally {
       busyRef.current = false;
@@ -168,25 +170,34 @@ export function useNameActions(onChanged: () => void): NameActions {
       setUndoCount(undoStack.current.length);
       onChanged();
     }
-  }, [onChanged]);
+  }, [onChanged, addErrors]);
+  return { busy, busyRef, errors, setErrors, addErrors, undoCount, undoStack, execute };
+}
 
+/** The owner's actions with their toast and Undo. A run while another runs
+ * is refused with a message. */
+export function useNameActions(onChanged: () => void): NameActions {
+  const { busy, busyRef, errors, setErrors, addErrors, undoCount, undoStack, execute } = useStepRunner(onChanged);
+  const [toast, setToast] = useState<string | null>(null);
   const refuseWhenBusy = useCallback((): boolean => {
     if (!busyRef.current) return false;
-    setErrors((prev) => [...prev, BUSY_MESSAGE]);
+    addErrors([BUSY_MESSAGE]);
     return true;
-  }, []);
-  const run = useCallback(async (steps: Step[], text: string, key: string) => {
+  }, [busyRef, addErrors]);
+  const run = useCallback(async (steps: Step[], text: string, focus: Focus) => {
     if (refuseWhenBusy()) return;
-    await execute(steps, text, key);
+    setToast(null);
+    if (await execute(steps, focus, false)) setToast(text);
   }, [execute, refuseWhenBusy]);
-  const undo = useCallback(async (): Promise<string | null> => {
+  const undo = useCallback(async (): Promise<Focus | null> => {
     if (refuseWhenBusy()) return null;
     const last = undoStack.current.pop();
     if (last === undefined) return null;
-    if (await execute(last.steps, null, last.key)) return last.key;
+    setToast(null);
+    if (await execute(last.steps, last.focus, true)) return last.focus;
     return null;
-  }, [execute, refuseWhenBusy]);
-  const dismissErrors = useCallback(() => setErrors([]), []);
+  }, [execute, refuseWhenBusy, undoStack]);
+  const dismissErrors = useCallback(() => setErrors([]), [setErrors]);
   const dismissToast = useCallback(() => setToast(null), []);
   return { busy, errors, toast, canUndo: undoCount > 0, run, undo, dismissErrors, dismissToast };
 }

@@ -34,7 +34,7 @@ The names you ignored, A to Z. Ignore applies to every spelling of the name and 
 
 ### Duplicates
 
-Groups of names that may be one thing. Combine counts all their articles under the first name. Not the same keeps them apart, and the app does not suggest them together again. A click on a row lets you uncheck a name or pick the main name.
+Groups of names that may be one thing. Combine counts all their articles under the first name. Not the same keeps them apart, and the app does not suggest them together again, with one exception (open question 3). A click on a row lets you uncheck a name or pick the main name.
 
 ![Duplicates](entities-report/duplicates.png)
 
@@ -91,7 +91,9 @@ Do these steps in this order.
    FAME_REMOVED_NAMES=removed.json npx vitest run src/lib/server/__tests__/fame-release.test.ts
    ```
 
-   It passes when 40 or more of the 50 removed names are well known and 11 or more of the 13 kept names are not. Report the two numbers that it prints.
+   It passes when 40 or more of the 50 removed names are well known and 11 or more of the 13 kept names are not. Report the two numbers that it prints. The run can take up to 50 minutes.
+
+   If it stops with "Inconclusive", some Wikipedia lookups failed because of the network, even after 3 tries. That is not a fame result. Run the test again later.
 
 6. **Run test 7.2** (precision). On 3 days, label each name in To review: is it real, new and not well known? Release at 80 percent. Below that, report each kind of failure before anyone adds a rule.
 
@@ -119,6 +121,8 @@ Do these steps in this order.
 ### Known limits
 
 - **Undo after Snooze.** Undo puts back the level, but not the snooze date. Two cases: (1) You snooze a name that came back from a snooze, then press Undo. The name loses its "Back from snooze" mark, and it can drop out of every list and out of search. It is still under the Tracked link. (2) You change a snoozed name to Watch, then press Undo. The 7-day snooze starts again from today. A fix needs a change to how the app saves a level, so I left it for you to decide.
+- **Undo of a No.** A No also removes each name from the other name's stored "other names" (spec 3.3). Undo takes back the No, but it does not put back those other names. The same is true for Undo of Not the same in Duplicates.
+- **Counts of new names from before the release.** The app links a new name to its articles only from this release on. A name in To review that the app first saw before the release shows 0 mentions for its older articles. If you set a level on it, those older articles stay unlinked.
 - **Undo on a brand-new name.** When you set a level on a name in To review that the app has not stored as a name yet, the app stores it. Undo then removes the level, but the stored name has no Wikipedia check and no articles of its own yet, so it can leave To review until the next news runs bring it back.
 
 ### Open questions

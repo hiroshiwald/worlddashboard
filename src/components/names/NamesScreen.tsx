@@ -131,15 +131,19 @@ function useDocumentKeys(handler: (ev: KeyboardEvent) => void): void {
   }, []);
 }
 
-/** The cursor follows the rows; the focused row takes keyboard focus unless
- * the panel, a dialog or the search box has it. */
+/** The cursor follows the rows at each reload; the focused row takes keyboard
+ * focus unless the panel, a dialog or the search box has it. */
 function useCursor(ctx: ScreenContext): void {
   const { state, visible, dispatch } = ctx;
   const sig = visible.keys.join("\n");
   const active = state.panel === null && state.dialog === null;
+  const rows = useRef(visible);
   useEffect(() => {
-    dispatch({ type: "keep", keys: sig.split("\n").filter((k) => k !== "") });
-  }, [sig, dispatch]);
+    rows.current = visible;
+  });
+  useEffect(() => {
+    dispatch({ type: "keep", keys: rows.current.keys, names: rows.current.names });
+  }, [sig, visible.source, dispatch]);
   useEffect(() => {
     if (!active || state.cursor === null) return;
     if (isTextEntry(document.activeElement)) return;
@@ -182,7 +186,7 @@ export default function NamesScreen({ dark, tracked }: { dark: boolean; tracked:
   const visible = visibleOf(state, data.lists.lists, data.found.matches, data.merges.groups);
   const ctx: ScreenContext = {
     state, dispatch, data, admin, searchRef, visible,
-    commands: makeCommands(data, dispatch, visible.keys),
+    commands: makeCommands(data, dispatch),
   };
   useCursor(ctx);
   useDocumentKeys((ev) => onScreenKey(ev, ctx));

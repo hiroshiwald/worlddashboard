@@ -3,7 +3,7 @@ import type { MergeGroupData } from "@/components/entities/types";
 import { makeCommands, type CommandData } from "../screen-commands";
 import { rowItem, type Item } from "../name-items";
 import type { ScreenAction } from "../name-screen-state";
-import type { NameRow } from "../types";
+import type { Focus, NameRow } from "../types";
 
 function item(id: number | null, extra: Partial<NameRow> = {}): Item {
   return rowItem({
@@ -14,14 +14,16 @@ function item(id: number | null, extra: Partial<NameRow> = {}): Item {
 }
 
 const SAME_AS_9 = { sameAs: { id: 9, nameNorm: null, name: "N9", shared: 2, total: 3 } };
+const SAME_AS_CANDIDATE = { sameAs: { id: null, nameNorm: "reko diq", name: "Reko Diq", shared: 2, total: 3 } };
+const E1: Focus = { key: "e1", name: "N1" };
 
-function setup(actions: Partial<CommandData["actions"]> = {}, keys: string[] = ["e1", "e2", "e9"]) {
+function setup(actions: Partial<CommandData["actions"]> = {}) {
   const dispatched: ScreenAction[] = [];
   const data: CommandData = {
-    actions: { busy: false, canUndo: true, run: vi.fn(async () => {}), undo: vi.fn(async () => "e1"), dismissToast: vi.fn(), ...actions },
+    actions: { busy: false, canUndo: true, run: vi.fn(async () => {}), undo: vi.fn(async () => E1), dismissToast: vi.fn(), ...actions },
     lists: { lists: null },
   };
-  const commands = makeCommands(data, (a) => dispatched.push(a), keys);
+  const commands = makeCommands(data, (a) => dispatched.push(a));
   return { data, commands, dispatched };
 }
 
@@ -30,7 +32,7 @@ describe("makeCommands", () => {
     const { data, commands, dispatched } = setup();
     commands.level([item(2), item(1)], "watch");
     expect(dispatched).toEqual([{ type: "clear" }, { type: "panel", item: null }]);
-    expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), "e2");
+    expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), { key: "e2", name: "N2" });
   });
 
   it("changes nothing on screen while busy, and still asks run, which refuses with a message", () => {
@@ -46,7 +48,7 @@ describe("makeCommands", () => {
     expect(data.actions.run).not.toHaveBeenCalled();
   });
 
-  it("closes the panel and clears the selection after a No on a candidate only", () => {
+  it("closes the panel and clears the selection after a No on a candidate", () => {
     const candidate = setup();
     candidate.commands.no(item(null, SAME_AS_9));
     expect(candidate.dispatched).toEqual([{ type: "clear" }, { type: "panel", item: null }]);
@@ -55,23 +57,33 @@ describe("makeCommands", () => {
     expect(entity.dispatched).toEqual([]);
   });
 
-  it("puts the cursor on the Same-as main when it shows, else on the combined row", () => {
-    const shown = setup();
-    shown.commands.combineSuggested(item(2, SAME_AS_9));
-    expect(shown.dispatched).toContainEqual({ type: "cursor", key: "e9" });
-    expect(shown.data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), "e9");
-    const hidden = setup({}, ["e1", "e2"]);
-    hidden.commands.combineSuggested(item(2, SAME_AS_9));
-    expect(hidden.dispatched).toContainEqual({ type: "cursor", key: "e2" });
+  it("clears the selection after a No against a candidate Same-as name, which gets a new key", () => {
+    const { commands, dispatched } = setup();
+    commands.no(item(2, SAME_AS_CANDIDATE));
+    expect(dispatched).toEqual([{ type: "clear" }]);
   });
 
-  it("puts the cursor on the main of a Combine only when it shows", () => {
-    const shown = setup();
-    shown.commands.combineNames(item(9), [item(2)]);
-    expect(shown.dispatched).toContainEqual({ type: "cursor", key: "e9" });
-    const hidden = setup({}, ["e1", "e2"]);
-    hidden.commands.combineNames(item(9), [item(2)]);
-    expect(hidden.dispatched.some((a) => a.type === "cursor")).toBe(false);
+  it("keeps the cursor on the combined row and wants the Same-as main at the reload", () => {
+    const { data, commands, dispatched } = setup();
+    commands.combineSuggested(item(2, SAME_AS_9));
+    const main = { key: "e9", name: "N9" };
+    expect(dispatched).toEqual([
+      { type: "clear" }, { type: "panel", item: null }, { type: "cursor", key: "e2" }, { type: "want", focus: main },
+    ]);
+    expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), main);
+  });
+
+  it("wants a candidate Same-as main by its name, as it is an entity after the Combine", () => {
+    const { commands, dispatched } = setup();
+    commands.combineSuggested(item(2, SAME_AS_CANDIDATE));
+    expect(dispatched).toContainEqual({ type: "want", focus: { key: "creko diq", name: "Reko Diq" } });
+  });
+
+  it("wants the main of a Combine at the reload", () => {
+    const { commands, dispatched } = setup();
+    commands.combineNames(item(9), [item(2)]);
+    expect(dispatched).toContainEqual({ type: "want", focus: { key: "e9", name: "N9" } });
+    expect(dispatched.some((a) => a.type === "cursor")).toBe(false);
   });
 
   it("keeps the first group for the Undo of a group action", () => {
@@ -82,13 +94,20 @@ describe("makeCommands", () => {
     };
     const { data, commands } = setup();
     commands.apartGroups([group]);
-    expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), "g5");
+    expect(data.actions.run).toHaveBeenCalledWith(expect.any(Array), expect.any(String), { key: "g5", name: "N5" });
+  });
+
+  it("ends the Undo mark when an Undo fails", async () => {
+    const failed = setup({ undo: vi.fn(async () => null) });
+    failed.commands.undo();
+    await vi.waitFor(() => expect(failed.dispatched).toContainEqual({ type: "undone", focus: null }));
   });
 
   it("clears the selection only when an Undo can run, and gives its row to the screen", async () => {
     const ready = setup();
     ready.commands.undo();
-    await vi.waitFor(() => expect(ready.dispatched).toEqual([{ type: "clear" }, { type: "undone", key: "e1" }]));
+    expect(ready.dispatched).toEqual([{ type: "clear" }, { type: "undoing" }]);
+    await vi.waitFor(() => expect(ready.dispatched).toEqual([{ type: "clear" }, { type: "undoing" }, { type: "undone", focus: E1 }]));
     for (const state of [{ canUndo: false }, { busy: true }]) {
       const idle = setup({ ...state, undo: vi.fn(async () => null) });
       idle.commands.undo();

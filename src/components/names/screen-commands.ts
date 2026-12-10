@@ -7,7 +7,7 @@ import type { ScreenAction } from "./name-screen-state";
 import {
   combineAction, groupApartAction, groupCombineAction, levelAction, noAction, separateAction, suggestedAction, type Action,
 } from "./name-commands";
-import { nameKey, type AlsoCalled, type Level, type NameLists } from "./types";
+import { nameKey, type AlsoCalled, type Focus, type Level, type NameLists } from "./types";
 
 // What each command of the Entities screen sends, and what it changes on
 // screen (docs/entities-mockup.html: the selection, panel, dialog and cursor).
@@ -35,30 +35,33 @@ export const NO_PANEL: ScreenAction = { type: "panel", item: null };
 export const NO_DIALOG: ScreenAction = { type: "dialog", dialog: null };
 
 // A No on a candidate makes it an entity with a new key, so the panel and
-// the selection would hold a name that no longer exists.
+// the selection would hold a name that no longer exists. A No against a
+// candidate "Same as" name does the same to that name.
 function afterNo(item: Item): ScreenAction[] {
   if (item.target.id === null) return [CLEAR, NO_PANEL];
+  const sameAs = item.row?.sameAs ?? null;
+  if (sameAs !== null && sameAs.id === null) return [CLEAR];
   return [];
 }
 
-// The key of the main name on an item's "Same as" line; the item's own key when it has none.
-function sameAsKey(item: Item): string {
+function itemFocus(item: Item): Focus {
+  return { key: item.key, name: item.target.name };
+}
+
+function groupFocus(group: MergeGroupData): Focus {
+  return { key: groupKey(group), name: group.canonical.name };
+}
+
+// The main name on an item's "Same as" line; the item itself when it has none.
+function sameAsFocus(item: Item): Focus {
   const sameAs = item.row?.sameAs ?? null;
-  if (sameAs === null) return item.key;
-  return nameKey(sameAs);
+  if (sameAs === null) return itemFocus(item);
+  return { key: nameKey(sameAs), name: sameAs.name };
 }
 
-// After a Combine the cursor goes to the main name when it shows (mockup
-// combine()). Else it goes to `fallback`, so the row that takes its place gets it.
-function cursorOnMain(main: string, keys: readonly string[], fallback: string | null): ScreenAction[] {
-  if (keys.includes(main)) return [{ type: "cursor", key: main }];
-  if (fallback === null) return [];
-  return [{ type: "cursor", key: fallback }];
-}
-
-function firstKey(items: Item[]): string {
-  if (items.length === 0) return "";
-  return items[0].key;
+// After a Combine the main name gets the cursor at the reload if it shows (mockup combine()).
+function wantMain(main: Focus): ScreenAction {
+  return { type: "want", focus: main };
 }
 
 // The Combine dialog ranks names by their 30-day count (spec 5.11), which a
@@ -68,40 +71,47 @@ function withListedItems(dialog: DialogState, lists: NameLists | null): DialogSt
   return { kind: "names", items: dialog.items.map((i) => listedItem(i, lists)) };
 }
 
-/** `keys`: the row keys on screen now. */
-export function makeCommands(data: CommandData, dispatch: Dispatch<ScreenAction>, keys: readonly string[]): Commands {
+export function makeCommands(data: CommandData, dispatch: Dispatch<ScreenAction>): Commands {
   const { actions } = data;
-  /** `key`: the row the cursor goes back to after an Undo (mockup save(ids)). */
-  function act(action: Action | null, after: ScreenAction[], key: string) {
+  /** `focus`: the row the cursor goes back to after an Undo (mockup save(ids)). */
+  function act(action: Action | null, after: ScreenAction[], focus: () => Focus) {
     if (action === null) return;
     if (!actions.busy) for (const a of after) dispatch(a);
     // Detached on purpose: run() catches every error and shows it in ErrorToast,
     // and refuses with a message while another action runs.
-    void actions.run(action.steps, action.text, key);
+    void actions.run(action.steps, action.text, focus());
   }
   return {
-    level: (items, level) => act(levelAction(items, level, new Date()), [CLEAR, NO_PANEL], firstKey(items)),
+    level: (items, level) => act(levelAction(items, level, new Date()), [CLEAR, NO_PANEL], () => itemFocus(items[0])),
     combineNames: (main, others) =>
-      act(combineAction(main, others), [CLEAR, NO_DIALOG, NO_PANEL, ...cursorOnMain(main.key, keys, null)], main.key),
+      act(combineAction(main, others), [CLEAR, NO_DIALOG, NO_PANEL, wantMain(itemFocus(main))], () => itemFocus(main)),
+    // The cursor stays on the item until the reload, so the row that takes its
+    // place gets it when the main name does not show.
     combineSuggested: (item) => {
-      const main = sameAsKey(item);
-      act(suggestedAction(item), [CLEAR, NO_PANEL, ...cursorOnMain(main, keys, item.key)], main);
+      const main = sameAsFocus(item);
+      act(suggestedAction(item), [CLEAR, NO_PANEL, { type: "cursor", key: item.key }, wantMain(main)], () => main);
     },
-    no: (item) => act(noAction(item), afterNo(item), item.key),
-    separate: (member, mainId) => act(separateAction(member, mainId), [], nameKey({ id: member.id, nameNorm: null })),
-    combineGroups: (groups, choice) => act(groupCombineAction(groups, choice), [CLEAR, NO_DIALOG], groupKey(groups[0])),
-    apartGroups: (groups) => act(groupApartAction(groups), [CLEAR, NO_DIALOG], groupKey(groups[0])),
+    no: (item) => act(noAction(item), afterNo(item), () => itemFocus(item)),
+    separate: (member, mainId) =>
+      act(separateAction(member, mainId), [], () => ({ key: nameKey({ id: member.id, nameNorm: null }), name: member.name })),
+    combineGroups: (groups, choice) => act(groupCombineAction(groups, choice), [CLEAR, NO_DIALOG], () => groupFocus(groups[0])),
+    apartGroups: (groups) => act(groupApartAction(groups), [CLEAR, NO_DIALOG], () => groupFocus(groups[0])),
     // The toast sits above the scrim; an Undo while the dialog is open would change the names it lists.
     openDialog: (dialog) => {
       actions.dismissToast();
       dispatch({ type: "dialog", dialog: withListedItems(dialog, data.lists.lists) });
     },
+    // As in the mockup, the selection stays when there is nothing to undo.
+    // "undoing" marks the Undo as this screen's; a cursor move while it runs drops the mark.
     undo: () => {
-      // As in the mockup, the selection stays when there is nothing to undo.
-      if (actions.canUndo && !actions.busy) dispatch(CLEAR);
+      const runs = actions.canUndo && !actions.busy;
+      if (runs) {
+        dispatch(CLEAR);
+        dispatch({ type: "undoing" });
+      }
       // Detached on purpose: undo() catches every error, shows it in ErrorToast and resolves to null.
-      void actions.undo().then((key) => {
-        if (key !== null) dispatch({ type: "undone", key });
+      void actions.undo().then((focus) => {
+        if (runs) dispatch({ type: "undone", focus });
       });
     },
   };

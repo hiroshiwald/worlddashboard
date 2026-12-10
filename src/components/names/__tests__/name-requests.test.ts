@@ -22,6 +22,10 @@ beforeEach(() => {
     if (body.mainId === 409) return respond(409, { error: "Separate AOC first." });
     if (url === "/api/entities/combine" && body.mainId === 8) return respond(200, { ok: true, previousLevel: null, level: "watch" });
     if (url === "/api/entities/combine" && body.mainId === 9) return respond(200, { ok: true });
+    if (url === "/api/entities/combine" && body.mainId === 10) return respond(200, { ok: true, previousLevel: "snooze", level: "watch" });
+    if (body.mainId === 503) return respond(503, { error: "Database unavailable" });
+    if (body.mainId === 401) return respond(401, { error: "Unauthorized" });
+    if (body.mainId === 504) throw new TypeError("Failed to fetch");
     if (url === "/api/entities/combine") return respond(200, { ok: true, previousLevel: "watch", level: "watch" });
     return respond(200, { ok: true });
   }));
@@ -99,6 +103,17 @@ describe("combine, No and separate", () => {
     ]);
   });
 
+  it("keeps the main's level as it is when the undo of a Separate combines again", async () => {
+    const undo = await runSteps([separateMemberStep(5, 10)]);
+    calls = [];
+    expect(await runSteps(undo)).toEqual([]);
+    expect(sent()).toEqual([
+      'POST /api/entities/separate {"id":5,"fromId":10,"undo":true}',
+      'POST /api/entities/combine {"mainId":10,"memberIds":[5]}',
+      'PATCH /api/entities/10 {"attention":"snooze"}',
+    ]);
+  });
+
   it("combines a duplicate group with a No for each unchecked name, and undoes each request", async () => {
     const undo = await runSteps(groupCombineSteps(1, [2], [3]));
     await runSteps(undo);
@@ -141,5 +156,16 @@ describe("runSteps", () => {
     calls = [];
     await runSteps(undo);
     expect(sent()).toEqual(['PATCH /api/entities/1 {"attention":null}']);
+  });
+
+  it("says a failed step can work later on a network error, a 5xx or a 401, and not on a 409", async () => {
+    const retryOf = async (mainId: number) => {
+      const error = await runSteps([combineStep(entity(mainId), [entity(2)])]).catch((e: unknown) => e);
+      return (error as StepsError).retry;
+    };
+    expect(await retryOf(409)).toBe(false);
+    expect(await retryOf(401)).toBe(true);
+    expect(await retryOf(503)).toBe(true);
+    expect(await retryOf(504)).toBe(true);
   });
 });

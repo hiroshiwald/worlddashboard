@@ -12,13 +12,29 @@ function errorOf(body: unknown): string | null {
   return null;
 }
 
+/** A request the server answered with an error status. */
+export class RequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function send(url: string, method: "POST" | "PATCH", body: unknown): Promise<unknown> {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const text = await res.text();
   let data: unknown = null;
   if (text !== "") data = JSON.parse(text);
-  if (!res.ok) throw new Error(errorOf(data) ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new RequestError(errorOf(data) ?? `Request failed (${res.status})`, res.status);
   return data;
+}
+
+// The request does not fit the data as it is now (a bad body, a name that is
+// gone, a name that is already combined), so sending it again cannot work.
+const FINAL_STATUSES: ReadonlySet<number> = new Set([400, 404, 409]);
+
+function canWorkLater(e: unknown): boolean {
+  if (e instanceof RequestError) return !FINAL_STATUSES.has(e.status);
+  return true;
 }
 
 function idOf(body: unknown): number {
@@ -80,10 +96,14 @@ function combinedLevels(body: unknown): { previousLevel: Level | null; level: Le
   return { previousLevel: b.previousLevel, level: b.level };
 }
 
+async function combine(mainId: number, memberIds: number[]): Promise<{ previousLevel: Level | null; level: Level | null }> {
+  return combinedLevels(await send("/api/entities/combine", "POST", { mainId, memberIds }));
+}
+
 /** Undo separates each name, and puts back the main's level when the combine raised it. */
 function combineIdsStep(mainId: number, memberIds: number[]): Step {
   return async () => {
-    const { previousLevel, level } = combinedLevels(await send("/api/entities/combine", "POST", { mainId, memberIds }));
+    const { previousLevel, level } = await combine(mainId, memberIds);
     const undo = memberIds.map((id) => separateStep(id, mainId, true));
     if (previousLevel !== level) undo.push(patchStep(mainId, previousLevel));
     return undo;
@@ -116,12 +136,22 @@ export function noStep(a: NameTarget, b: NameTarget): Step {
   };
 }
 
+/** The second half of a Separate's undo: combine again, and keep the main's
+ * level as it is now when the combine would raise it. */
+function recombineStep(mainId: number, id: number): Step {
+  return async () => {
+    const { previousLevel, level } = await combine(mainId, [id]);
+    if (previousLevel !== level) await patchLevel(mainId, previousLevel);
+    return [];
+  };
+}
+
 /** Separate a combined name from its main, which also stores a No. Undo
  * first removes the No (the name is not merged then), then combines again. */
 export function separateMemberStep(id: number, mainId: number): Step {
   return async () => {
     await separateStep(id, mainId, false)();
-    return [separateStep(id, mainId, true), combineIdsStep(mainId, [id])];
+    return [separateStep(id, mainId, true), recombineStep(mainId, id)];
   };
 }
 
@@ -141,10 +171,10 @@ export function groupApartSteps(ids: number[]): Step[] {
   return steps;
 }
 
-/** A failed run: the undo of the steps that finished, and the steps not
- * done (the failed one first). */
+/** A failed run: the undo of the steps that finished, the steps not done
+ * (the failed one first), and whether sending them again can work. */
 export class StepsError extends Error {
-  constructor(message: string, readonly undo: Step[], readonly remaining: Step[]) {
+  constructor(message: string, readonly undo: Step[], readonly remaining: Step[], readonly retry: boolean) {
     super(message);
   }
 }
@@ -158,7 +188,7 @@ export async function runSteps(steps: Step[]): Promise<Step[]> {
       undo.unshift(...(await steps[i]()));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      throw new StepsError(message, undo, steps.slice(i));
+      throw new StepsError(message, undo, steps.slice(i), canWorkLater(e));
     }
   }
   return undo;

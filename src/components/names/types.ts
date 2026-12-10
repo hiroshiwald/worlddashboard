@@ -15,9 +15,20 @@ export interface NameTarget {
   attention: Level | null;
 }
 
+/** A row the cursor goes to once it shows: its key, and its name for a
+ * candidate, whose key changes when it becomes an entity. */
+export interface Focus {
+  key: string;
+  name: string;
+}
+
 export function nameKey(target: { id: number | null; nameNorm: string | null }): string {
   if (target.id !== null) return `e${target.id}`;
   return `c${target.nameNorm}`;
+}
+
+export function isCandidateKey(key: string): boolean {
+  return key.startsWith("c");
 }
 
 // The levels of src/lib/server/names.ts, for checks of server answers.

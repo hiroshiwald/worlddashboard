@@ -2,7 +2,7 @@ import type { MergeGroupData } from "@/components/entities/types";
 import type { DialogState } from "./CombineDialog";
 import type { SortKey } from "./name-format";
 import { groupKey, listItems, matchItem, type Item, type Sort } from "./name-items";
-import type { ListKey, NameLists, NamesView, SearchMatch } from "./types";
+import { isCandidateKey, type Focus, type ListKey, type NameLists, type NamesView, type SearchMatch } from "./types";
 
 // What the Entities screen shows, as a pure reducer (docs/entities-mockup.html
 // `ui`: view, search, sort, cursor, selection, panel and dialog).
@@ -18,8 +18,10 @@ export interface ScreenState {
   cursor: string | null;
   /** The row keys at the last `keep`, so the row that takes the cursor's place gets it. */
   rows: readonly string[];
-  /** The row of the last Undo: the next rows give it the cursor if it shows (mockup undo()). */
-  undone: string | null;
+  /** The row that gets the cursor at the next reload if it shows: a
+   * Combine's main (mockup combine()) or an Undo's row (mockup undo()).
+   * "undo" while an Undo runs. Any cursor move of the owner drops it. */
+  want: Focus | "undo" | null;
   panel: Item | null;
   dialog: DialogState | null;
 }
@@ -35,14 +37,16 @@ export type ScreenAction =
   | { type: "clear" }
   | { type: "cursor"; key: string | null }
   | { type: "move"; keys: string[]; step: number }
-  | { type: "keep"; keys: string[] }
-  | { type: "undone"; key: string }
+  | { type: "keep"; keys: string[]; names: string[] }
+  | { type: "want"; focus: Focus }
+  | { type: "undoing" }
+  | { type: "undone"; focus: Focus | null }
   | { type: "panel"; item: Item | null }
   | { type: "dialog"; dialog: DialogState | null };
 
 export const INITIAL: ScreenState = {
   view: "review", search: "", sort: { key: "m7", desc: true }, selected: new Map(), groups: new Set(),
-  cursor: null, rows: [], undone: null, panel: null, dialog: null,
+  cursor: null, rows: [], want: null, panel: null, dialog: null,
 };
 
 function selectItems(state: ScreenState, items: Item[], on: boolean): ScreenState {
@@ -66,28 +70,41 @@ function selectGroups(state: ScreenState, keys: string[], on: boolean): ScreenSt
 function search(state: ScreenState, text: string): ScreenState {
   let groups = state.groups;
   if (state.view === "duplicates") groups = new Set();
-  return { ...state, search: text, cursor: null, undone: null, groups };
+  return { ...state, search: text, cursor: null, want: null, groups };
 }
 
 /** The active column reverses; another column starts largest first. */
 function sortBy(state: ScreenState, key: SortKey): ScreenState {
   let desc = true;
   if (key === state.sort.key) desc = !state.sort.desc;
-  return { ...state, sort: { key, desc }, undone: null };
+  return { ...state, sort: { key, desc }, want: null };
 }
 
 function move(state: ScreenState, keys: string[], step: number): ScreenState {
   if (keys.length === 0) return state;
   const at = keys.indexOf(state.cursor ?? "");
-  if (at === -1) return { ...state, cursor: keys[0], undone: null };
-  return { ...state, cursor: keys[Math.min(keys.length - 1, Math.max(0, at + step))], undone: null };
+  if (at === -1) return { ...state, cursor: keys[0], want: null };
+  return { ...state, cursor: keys[Math.min(keys.length - 1, Math.max(0, at + step))], want: null };
 }
 
-/** After the rows change: the cursor keeps its row, or goes to the row that
- * takes its place (mockup replaceCursor). */
-function keep(prev: ScreenState, keys: string[]): ScreenState {
-  const state = { ...prev, rows: keys, undone: null };
-  if (prev.undone !== null && keys.includes(prev.undone)) return { ...state, cursor: prev.undone };
+/** Where `focus` shows in the rows: by key, or by name for a candidate, which
+ * is an entity with a new key after a Combine or a No. -1 when it does not show. */
+function focusIndex(keys: string[], names: string[], focus: Focus): number {
+  const at = keys.indexOf(focus.key);
+  if (at !== -1 || !isCandidateKey(focus.key)) return at;
+  return names.findIndex((name, i) => name === focus.name && !isCandidateKey(keys[i]));
+}
+
+/** After each reload: a wanted row that shows gets the cursor. Else the cursor
+ * keeps its row, or goes to the row that takes its place (mockup replaceCursor). */
+function keep(prev: ScreenState, keys: string[], names: string[]): ScreenState {
+  let want = prev.want;
+  if (want !== null && want !== "undo") {
+    const at = focusIndex(keys, names, want);
+    if (at !== -1) return { ...prev, rows: keys, want: null, cursor: keys[at] };
+    want = null;
+  }
+  const state = { ...prev, rows: keys, want };
   if (prev.cursor === null || keys.includes(prev.cursor)) return state;
   if (keys.length === 0) return { ...state, cursor: null };
   const at = Math.max(0, prev.rows.indexOf(prev.cursor));
@@ -96,19 +113,20 @@ function keep(prev: ScreenState, keys: string[]): ScreenState {
 
 function openPanel(state: ScreenState, item: Item | null): ScreenState {
   if (item === null) return { ...state, panel: null };
-  return { ...state, panel: item, cursor: item.key, undone: null };
+  return { ...state, panel: item, cursor: item.key, want: null };
 }
 
-/** The row of an Undo gets the cursor now when it shows, else at the next reload. */
-function undone(state: ScreenState, key: string): ScreenState {
-  if (state.rows.includes(key)) return { ...state, cursor: key, undone: null };
-  return { ...state, undone: key };
+/** The Undo that this screen started has run: its row is wanted at the next
+ * reload, unless the owner moved the cursor while it ran. */
+function undone(state: ScreenState, focus: Focus | null): ScreenState {
+  if (state.want !== "undo") return state;
+  return { ...state, want: focus };
 }
 
 export function screenReducer(state: ScreenState, action: ScreenAction): ScreenState {
   switch (action.type) {
     case "view":
-      return { ...state, view: action.view, search: "", cursor: null, undone: null, selected: new Map(), groups: new Set(), panel: null };
+      return { ...state, view: action.view, search: "", cursor: null, want: null, selected: new Map(), groups: new Set(), panel: null };
     case "search": return search(state, action.text);
     case "sort": return sortBy(state, action.key);
     case "select": return selectItems(state, [action.item], action.on);
@@ -116,10 +134,12 @@ export function screenReducer(state: ScreenState, action: ScreenAction): ScreenS
     case "selectGroup": return selectGroups(state, [action.key], action.on);
     case "selectAllGroups": return selectGroups(state, action.keys, action.on);
     case "clear": return { ...state, selected: new Map(), groups: new Set() };
-    case "cursor": return { ...state, cursor: action.key, undone: null };
+    case "cursor": return { ...state, cursor: action.key, want: null };
     case "move": return move(state, action.keys, action.step);
-    case "keep": return keep(state, action.keys);
-    case "undone": return undone(state, action.key);
+    case "keep": return keep(state, action.keys, action.names);
+    case "want": return { ...state, want: action.focus };
+    case "undoing": return { ...state, want: "undo" };
+    case "undone": return undone(state, action.focus);
     case "panel": return openPanel(state, action.item);
     case "dialog": return { ...state, dialog: action.dialog };
   }
@@ -133,6 +153,14 @@ export interface Visible {
   groups: MergeGroupData[];
   /** The row keys, in order, for the cursor. */
   keys: string[];
+  /** The name of each row, in the order of `keys`. */
+  names: string[];
+  /** The loaded data that the rows come from: a new object at each reload. */
+  source: object | null;
+}
+
+function itemRows(items: Item[]): Pick<Visible, "keys" | "names"> {
+  return { keys: items.map((i) => i.key), names: items.map((i) => i.target.name) };
 }
 
 const LIST_KEYS: ReadonlySet<string> = new Set(["review", "mylist", "snoozed", "ignored"]);
@@ -145,12 +173,17 @@ export function visibleOf(state: ScreenState, lists: NameLists | null, matches: 
   const searching = state.search.trim() !== "";
   if (searching) {
     const items = (matches ?? []).map(matchItem);
-    return { searching, dup: false, items, groups: [], keys: items.map((i) => i.key) };
+    return { searching, dup: false, items, groups: [], ...itemRows(items), source: matches };
   }
-  if (state.view === "duplicates") return { searching, dup: true, items: [], groups, keys: groups.map(groupKey) };
-  if (lists === null || !isListKey(state.view)) return { searching, dup: false, items: [], groups: [], keys: [] };
+  if (state.view === "duplicates") {
+    const rows = { keys: groups.map(groupKey), names: groups.map((g) => g.canonical.name) };
+    return { searching, dup: true, items: [], groups, ...rows, source: groups };
+  }
+  if (lists === null || !isListKey(state.view)) {
+    return { searching, dup: false, items: [], groups: [], keys: [], names: [], source: lists };
+  }
   const items = listItems(lists, state.view, state.sort);
-  return { searching, dup: false, items, groups: [], keys: items.map((i) => i.key) };
+  return { searching, dup: false, items, groups: [], ...itemRows(items), source: lists };
 }
 
 const EMPTY: Record<ListKey | "duplicates", string> = {
