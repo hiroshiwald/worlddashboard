@@ -17,7 +17,7 @@ export interface MergeGroup {
 
 const ROMAN_NUMERAL = /\b(?:VIII|VII|VI|IV|IX|III|II|V|X|I)\b/gi;
 
-function normalizeName(name: string): string {
+export function normalizeName(name: string): string {
   return name.replace(/\./g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
@@ -236,7 +236,9 @@ function compareMainName(a: MergeEntity, b: MergeEntity): number {
   if (a.name.length !== b.name.length) {
     return b.name.length - a.name.length;
   }
-  return a.name.localeCompare(b.name) || compareCanonical(a, b);
+  const byName = a.name.localeCompare(b.name);
+  if (byName !== 0) return byName;
+  return compareCanonical(a, b);
 }
 
 export type GroupOrder = "display" | "main-name";

@@ -70,6 +70,10 @@ describe("sameAs", () => {
     expect(sameAs([row("United Fidelity", [1, 2, 3]), row("United Fidelity Bank", [1, 8, 9])])[0]).toBeNull();
   });
 
+  it("gives none for a name with no articles", () => {
+    expect(sameAs([row("United Fidelity", []), row("United Fidelity Bank", [1])])[0]).toBeNull();
+  });
+
   it("needs every word of a in b, and different names", () => {
     expect(sameAs([row("United Bank", [1, 2]), row("United Fidelity", [1, 2])])[0]).toBeNull();
     expect(sameAs([row("Fidelity", [1, 2]), row("FIDELITY", [1, 2])])[0]).toBeNull();

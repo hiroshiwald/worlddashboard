@@ -104,6 +104,14 @@ describe("buildMergeGroups", () => {
     ]);
   });
 
+  it("main-name order breaks a tie on title, mentions and length A to Z", () => {
+    const [group] = buildMergeGroups([
+      makeEntity({ id: "1", name: "Bcd", wikiTitle: "Shared" }),
+      makeEntity({ id: "2", name: "Abc", wikiTitle: "Shared" }),
+    ], "main-name");
+    expect(group.memberIds).toEqual(["2", "1"]);
+  });
+
   it("forms no group after a No, from either side, even with a shared wikiTitle or alias", () => {
     for (const notAliases of [["Kyiv Govt"], ["kyiv govt."]]) {
       expect(buildMergeGroups([

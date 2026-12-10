@@ -132,33 +132,39 @@ function combineConflict(mainId: number, memberIds: number[], rows: Map<number, 
 }
 
 /** Combines members into the main (spec 3.2). Each member link is recorded
- * in merged_links, with added true when the main lacked the article, and
- * moved to the main. merged_into is set last, so a retry after a failure
- * finds the members unmerged and repeats each idempotent step. */
+ * in merged_links, with added true when the main lacks the article (a link
+ * that a still-merged member put on the main counts as lacking), and moved
+ * to the main. One statement does the moves and sets merged_into, so a
+ * failure leaves nothing half done. The main's level is set first: a retry
+ * computes the same level. */
 export async function combineEntities(sql: Sql, mainId: number, memberIds: number[], now: Date): Promise<NameResult> {
   const rows = await loadNameRows(sql, [mainId, ...memberIds]);
   const conflict = combineConflict(mainId, memberIds, rows);
   if (!conflict.ok) return conflict;
-
-  await sql`
-    INSERT INTO merged_links (entity_id, article_id, added)
-    SELECT ae.entity_id, ae.article_id,
-           NOT EXISTS (SELECT 1 FROM article_entities m WHERE m.entity_id = ${mainId} AND m.article_id = ae.article_id)
-    FROM article_entities ae WHERE ae.entity_id = ANY(${memberIds}::bigint[])
-    ON CONFLICT DO NOTHING
-  `;
-  await sql`
-    INSERT INTO article_entities (article_id, entity_id)
-    SELECT article_id, ${mainId} FROM merged_links WHERE entity_id = ANY(${memberIds}::bigint[]) AND added
-    ON CONFLICT DO NOTHING
-  `;
-  await sql`DELETE FROM article_entities WHERE entity_id = ANY(${memberIds}::bigint[])`;
 
   const mainLevel = toLevel(rows.get(mainId)!.attention);
   const level = combinedLevel(mainLevel, memberIds.map((id) => toLevel(rows.get(id)!.attention)));
   if (level !== mainLevel) await setLevel(sql, mainId, level, now);
   const cols = levelColumns(null, mainId);
   await sql`
+    WITH rec AS (
+      INSERT INTO merged_links (entity_id, article_id, added)
+      SELECT ae.entity_id, ae.article_id, NOT EXISTS (
+        SELECT 1 FROM article_entities m
+        WHERE m.entity_id = ${mainId} AND m.article_id = ae.article_id AND NOT EXISTS (
+          SELECT 1 FROM merged_links o JOIN entities oe ON oe.id = o.entity_id
+          WHERE o.article_id = ae.article_id AND o.added AND oe.merged_into = ${mainId}))
+      FROM article_entities ae WHERE ae.entity_id = ANY(${memberIds}::bigint[])
+      ON CONFLICT (entity_id, article_id) DO UPDATE SET added = EXCLUDED.added
+      RETURNING entity_id, article_id, added
+    ), moved AS (
+      INSERT INTO article_entities (article_id, entity_id)
+      SELECT DISTINCT article_id, ${mainId}::bigint FROM rec WHERE added
+      ON CONFLICT DO NOTHING
+    ), removed AS (
+      DELETE FROM article_entities ae USING rec
+      WHERE ae.entity_id = rec.entity_id AND ae.article_id = rec.article_id
+    )
     UPDATE entities SET merged_into = ${mainId}, status = ${cols.status}, followed = ${cols.followed}
     WHERE id = ANY(${memberIds}::bigint[])
   `;
@@ -166,26 +172,27 @@ export async function combineEntities(sql: Sql, mainId: number, memberIds: numbe
 }
 
 // Restores the member's own links and takes back from the main each link
-// that only this member added. The member keeps its own level.
+// that only this member added. The member keeps its own level. One
+// statement, so a failure leaves nothing half done.
 async function splitMember(sql: Sql, id: number, fromId: number, attention: Level | null): Promise<void> {
-  await sql`
-    INSERT INTO article_entities (article_id, entity_id)
-    SELECT article_id, ${id} FROM merged_links WHERE entity_id = ${id}
-    ON CONFLICT DO NOTHING
-  `;
-  await sql`
-    DELETE FROM article_entities
-    WHERE entity_id = ${fromId} AND article_id IN (
-      SELECT ml.article_id FROM merged_links ml
-      WHERE ml.entity_id = ${id} AND ml.added AND NOT EXISTS (
-        SELECT 1 FROM merged_links other JOIN entities o ON o.id = other.entity_id
-        WHERE other.article_id = ml.article_id AND other.entity_id <> ${id} AND o.merged_into = ${fromId}
-      )
-    )
-  `;
-  await sql`DELETE FROM merged_links WHERE entity_id = ${id}`;
   const cols = levelColumns(attention, null);
-  await sql`UPDATE entities SET merged_into = NULL, status = ${cols.status}, followed = ${cols.followed} WHERE id = ${id}`;
+  await sql`
+    WITH rec AS (
+      DELETE FROM merged_links WHERE entity_id = ${id} RETURNING article_id, added
+    ), restored AS (
+      INSERT INTO article_entities (article_id, entity_id)
+      SELECT article_id, ${id}::bigint FROM rec
+      ON CONFLICT DO NOTHING
+    ), taken AS (
+      DELETE FROM article_entities
+      WHERE entity_id = ${fromId} AND article_id IN (
+        SELECT rec.article_id FROM rec
+        WHERE rec.added AND NOT EXISTS (
+          SELECT 1 FROM merged_links other JOIN entities o ON o.id = other.entity_id
+          WHERE other.article_id = rec.article_id AND other.entity_id <> ${id} AND o.merged_into = ${fromId}))
+    )
+    UPDATE entities SET merged_into = NULL, status = ${cols.status}, followed = ${cols.followed} WHERE id = ${id}
+  `;
 }
 
 // A stored No: each canonical name goes into the other's not_aliases and
@@ -328,8 +335,9 @@ function sameAsFor(a: SameAsRow, rows: SameAsRow[]): SameAsMatch | null {
     if (refusesName(a, b) || refusesName(b, a)) continue;
     const shared = sharedCount(a, b);
     if (a.articleIds.length === 0 || shared * 2 < a.articleIds.length) continue;
-    const better = best === null || shared > best.shared || (shared === best.shared && b.name.length > best.name.length);
-    if (better) best = { id: b.id, nameNorm: b.nameNorm, name: b.name, shared, total: a.articleIds.length };
+    if (best !== null && shared < best.shared) continue;
+    if (best !== null && shared === best.shared && b.name.length <= best.name.length) continue;
+    best = { id: b.id, nameNorm: b.nameNorm, name: b.name, shared, total: a.articleIds.length };
   }
   return best;
 }

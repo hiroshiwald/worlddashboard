@@ -259,6 +259,33 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       expect(await links(m1)).toEqual([a2]);
     });
 
+    it("two Combines into one main, separated first-combined first, give back the main's own links", async () => {
+      const [a1, a2] = await articles(2);
+      const main = await insertEntity("United Fidelity Bank");
+      const m1 = await insertEntity("United Fidelity");
+      const m3 = await insertEntity("UFB");
+      await linkAll(main, [a1]);
+      await linkAll(m1, [a2]);
+      await linkAll(m3, [a2]);
+      await combineEntities(sql!, main, [m1], NOW);
+      await combineEntities(sql!, main, [m3], NOW);
+
+      await separateEntities(sql!, m1, main, false);
+      expect(await links(main)).toEqual([a1, a2]);
+      await separateEntities(sql!, m3, main, false);
+      expect(await links(main)).toEqual([a1]);
+      expect(await links(m1)).toEqual([a2]);
+      expect(await links(m3)).toEqual([a2]);
+    });
+
+    it("No keeps a name already in not_aliases once", async () => {
+      const a = await insertEntity("Fidelity Bank");
+      const b = await insertEntity("United Fidelity");
+      await sql!`UPDATE entities SET not_aliases = ARRAY['united fidelity'] WHERE id = ${a}`;
+      await separateEntities(sql!, b, a, false);
+      expect((await names(a)).not_aliases).toEqual(["united fidelity"]);
+    });
+
     it("No changes only aliases and not_aliases", async () => {
       const [a1] = await articles(1);
       const a = await insertEntity("Fidelity Bank");
