@@ -129,10 +129,10 @@ Test: 7 days or 3 new outlets wake the name. An outlet seen before the snooze is
 ### 3.9 Duplicates
 
 1. Keep computing the groups on each request (src/lib/server/merge-suggestions.ts line 92).
-2. Make `compareCanonical` (soft-merge.ts line 194) use main-name order. The first name of a group is its main.
+2. Give `buildMergeGroups` (soft-merge.ts line 216) an optional argument `order`, `display` or `main-name`. `display` is the default and keeps `compareCanonical` (line 194) as it is. Only `loadMergeSuggestions` passes `main-name`. The first name of a group is its main.
 3. Before the slice at merge-suggestions.ts line 73, order the groups by summed `mentions14d`, largest first.
 4. Add `wikiTitle` to `MergeSuggestionGroup` (line 17): the `wiki_title` that 2 or more members share, else null.
-5. Keep the display grouping at feed.ts line 393, graph.ts line 112 and entity-facts.ts line 68 until the owner decides.
+5. Keep the display grouping at feed.ts line 393, graph.ts line 112 and entity-facts.ts line 68 until the owner decides. A combined entity joins its main's members there (section 3.2). Make no other change to display grouping.
 
 Test: AOC (21 mentions) and Alexandria Ocasio-Cortez (18), with that `wiki_title`, give Alexandria Ocasio-Cortez.
 
@@ -150,7 +150,7 @@ Test: each 400, 404 and 409 case, and 401 without the admin cookie. Search finds
 
 Build the layout, text, keys and behavior of docs/entities-mockup.html in React, without its data, mock line or local state. This spec wins where they differ. Build nothing else, such as bulk or undo endpoints.
 
-1. Make this screen the Entities tab default. Remove the Review queue view, the tab count (HeaderBar.tsx line 296, useDashboardTable.ts line 57), `useCandidateQueue.ts`, `CandidateTable.tsx`, `CandidateRow.tsx`, GET /api/candidates and /api/candidates/bulk.
+1. Make this screen the Entities tab default. Remove the Review queue view, the tab count (HeaderBar.tsx line 296, useDashboardTable.ts line 57), `useCandidateQueue.ts`, `CandidateTable.tsx`, `CandidateRow.tsx`, GET /api/candidates, and the POST route /api/candidates/bulk with its entry in `GUARDED_POST` (src/middleware.ts line 6).
 2. Below the table, link "Tracked" to the existing view. Delete `MergesView.tsx` and the "merges" view (SegmentedControl.tsx line 3).
 3. Show the checkboxes, the actions and the Duplicates segment only to an admin (`useIsAdmin`, AdminContext.tsx line 11).
 4. Send the requests of a bulk action in sequence.
