@@ -56,6 +56,32 @@ describe("assembleMergeSuggestions", () => {
     expect(assembleMergeSuggestions(more, [], 50)[0].canonical.mentions14d).toBe(0);
   });
 
+  it("puts the name equal to its own wiki title first (spec 3.9)", () => {
+    const aoc = [
+      row(1, "AOC", { wiki_title: "Alexandria Ocasio-Cortez" }),
+      row(2, "Alexandria Ocasio-Cortez", { wiki_title: "Alexandria Ocasio-Cortez" }),
+    ];
+    const mentions = [{ entity_id: 1, mentions: 21 }, { entity_id: 2, mentions: 18 }];
+    const [group] = assembleMergeSuggestions(aoc, mentions, 50);
+    expect(group.canonical.name).toBe("Alexandria Ocasio-Cortez");
+    expect(group.wikiTitle).toBe("Alexandria Ocasio-Cortez");
+  });
+
+  it("without an own title, more mentions and then the longer name come first", () => {
+    const pair = [row(1, "Fed", { aliases: ["Federal Reserve"] }), row(2, "Federal Reserve")];
+    const byMentions = assembleMergeSuggestions(pair, [{ entity_id: 1, mentions: 5 }], 50);
+    expect(byMentions[0].canonical.name).toBe("Fed");
+    expect(byMentions[0].wikiTitle).toBeNull();
+    expect(assembleMergeSuggestions(pair, [], 50)[0].canonical.name).toBe("Federal Reserve");
+  });
+
+  it("orders groups by summed mentions before the limit", () => {
+    const more = [...entities, row(4, "Fed", { aliases: ["Federal Reserve"] }), row(5, "Federal Reserve")];
+    const mentions = [{ entity_id: 1, mentions: 9 }, { entity_id: 4, mentions: 4 }, { entity_id: 5, mentions: 7 }];
+    const groups = assembleMergeSuggestions(more, mentions, 1);
+    expect(groups.map((g) => g.canonical.name)).toEqual(["Federal Reserve"]);
+  });
+
   it("does not suggest merges for names differing only by number", () => {
     const kings = [
       row(1, "King Charles II", { wiki_title: "Charles" }),

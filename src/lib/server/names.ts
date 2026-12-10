@@ -1,4 +1,5 @@
-import type { Sql } from "./db";
+import type { Sql, SqlRow } from "./db";
+import { foldText } from "../candidate-match";
 
 // The owner's decisions on names (docs/entities-spec.md). entities.attention
 // is the level. status and followed are derived from it for the other tabs,
@@ -76,4 +77,214 @@ export async function wakeSnoozed(sql: Sql, now: Date): Promise<number> {
     RETURNING e.id
   `;
   return rows.length;
+}
+
+// ---- Combine, Separate and No (spec 3.2, 3.3) ----
+
+/** An entity id from a request body: a positive safe integer. */
+export function isEntityId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+/** The most names one Combine may fold into a main. */
+export const MAX_COMBINE = 50;
+
+export type NameResult = { ok: true } | { ok: false; status: 404 | 409; error: string };
+
+const LEVEL_RANK: Record<Level, number> = { priority: 2, watch: 1, snooze: 0, ignore: 0 };
+
+/** Pure. The main keeps its own level unless a name has Priority or Watch:
+ * then the highest of those two. */
+export function combinedLevel(mainLevel: Level | null, memberLevels: (Level | null)[]): Level | null {
+  let best = mainLevel;
+  for (const level of memberLevels) {
+    if (level === null || LEVEL_RANK[level] === 0) continue;
+    if (best === null || LEVEL_RANK[level] > LEVEL_RANK[best]) best = level;
+  }
+  return best;
+}
+
+function toLevel(value: unknown): Level | null {
+  if (isLevel(value)) return value;
+  return null;
+}
+
+async function loadNameRows(sql: Sql, ids: number[]): Promise<Map<number, SqlRow>> {
+  const rows = await sql`
+    SELECT e.id, e.canonical_name, e.attention, e.merged_into,
+           EXISTS (SELECT 1 FROM entities m WHERE m.merged_into = e.id) AS is_main
+    FROM entities e WHERE e.id = ANY(${ids}::bigint[])
+  `;
+  return new Map(rows.map((row) => [Number(row.id), row]));
+}
+
+function combineConflict(mainId: number, memberIds: number[], rows: Map<number, SqlRow>): NameResult {
+  for (const id of [mainId, ...memberIds]) {
+    const row = rows.get(id);
+    if (!row) return { ok: false, status: 404, error: `No entity with id ${id}.` };
+    if (row.merged_into !== null) return { ok: false, status: 409, error: `Separate ${String(row.canonical_name)} first.` };
+  }
+  for (const id of memberIds) {
+    const row = rows.get(id)!;
+    if (row.is_main === true) return { ok: false, status: 409, error: `Separate the names of ${String(row.canonical_name)} first.` };
+  }
+  return { ok: true };
+}
+
+/** Combines members into the main (spec 3.2). Each member link is recorded
+ * in merged_links, with added true when the main lacked the article, and
+ * moved to the main. merged_into is set last, so a retry after a failure
+ * finds the members unmerged and repeats each idempotent step. */
+export async function combineEntities(sql: Sql, mainId: number, memberIds: number[], now: Date): Promise<NameResult> {
+  const rows = await loadNameRows(sql, [mainId, ...memberIds]);
+  const conflict = combineConflict(mainId, memberIds, rows);
+  if (!conflict.ok) return conflict;
+
+  await sql`
+    INSERT INTO merged_links (entity_id, article_id, added)
+    SELECT ae.entity_id, ae.article_id,
+           NOT EXISTS (SELECT 1 FROM article_entities m WHERE m.entity_id = ${mainId} AND m.article_id = ae.article_id)
+    FROM article_entities ae WHERE ae.entity_id = ANY(${memberIds}::bigint[])
+    ON CONFLICT DO NOTHING
+  `;
+  await sql`
+    INSERT INTO article_entities (article_id, entity_id)
+    SELECT article_id, ${mainId} FROM merged_links WHERE entity_id = ANY(${memberIds}::bigint[]) AND added
+    ON CONFLICT DO NOTHING
+  `;
+  await sql`DELETE FROM article_entities WHERE entity_id = ANY(${memberIds}::bigint[])`;
+
+  const mainLevel = toLevel(rows.get(mainId)!.attention);
+  const level = combinedLevel(mainLevel, memberIds.map((id) => toLevel(rows.get(id)!.attention)));
+  if (level !== mainLevel) await setLevel(sql, mainId, level, now);
+  const cols = levelColumns(null, mainId);
+  await sql`
+    UPDATE entities SET merged_into = ${mainId}, status = ${cols.status}, followed = ${cols.followed}
+    WHERE id = ANY(${memberIds}::bigint[])
+  `;
+  return { ok: true };
+}
+
+// Restores the member's own links and takes back from the main each link
+// that only this member added. The member keeps its own level.
+async function splitMember(sql: Sql, id: number, fromId: number, attention: Level | null): Promise<void> {
+  await sql`
+    INSERT INTO article_entities (article_id, entity_id)
+    SELECT article_id, ${id} FROM merged_links WHERE entity_id = ${id}
+    ON CONFLICT DO NOTHING
+  `;
+  await sql`
+    DELETE FROM article_entities
+    WHERE entity_id = ${fromId} AND article_id IN (
+      SELECT ml.article_id FROM merged_links ml
+      WHERE ml.entity_id = ${id} AND ml.added AND NOT EXISTS (
+        SELECT 1 FROM merged_links other JOIN entities o ON o.id = other.entity_id
+        WHERE other.article_id = ml.article_id AND other.entity_id <> ${id} AND o.merged_into = ${fromId}
+      )
+    )
+  `;
+  await sql`DELETE FROM merged_links WHERE entity_id = ${id}`;
+  const cols = levelColumns(attention, null);
+  await sql`UPDATE entities SET merged_into = NULL, status = ${cols.status}, followed = ${cols.followed} WHERE id = ${id}`;
+}
+
+// A stored No: each canonical name goes into the other's not_aliases and
+// out of its aliases.
+async function storeNo(sql: Sql, id: number, fromId: number): Promise<void> {
+  await sql`
+    UPDATE entities e SET
+      not_aliases = CASE
+        WHEN EXISTS (SELECT 1 FROM unnest(e.not_aliases) AS n WHERE lower(n) = lower(o.canonical_name)) THEN e.not_aliases
+        ELSE array_append(e.not_aliases, o.canonical_name) END,
+      aliases = ARRAY(SELECT a FROM unnest(e.aliases) AS a WHERE lower(a) <> lower(o.canonical_name))
+    FROM entities o
+    WHERE (e.id = ${id} AND o.id = ${fromId}) OR (e.id = ${fromId} AND o.id = ${id})
+  `;
+}
+
+async function removeNo(sql: Sql, id: number, fromId: number): Promise<void> {
+  await sql`
+    UPDATE entities e SET
+      not_aliases = ARRAY(SELECT n FROM unnest(e.not_aliases) AS n WHERE lower(n) <> lower(o.canonical_name))
+    FROM entities o
+    WHERE (e.id = ${id} AND o.id = ${fromId}) OR (e.id = ${fromId} AND o.id = ${id})
+  `;
+}
+
+/** Separate, No and their Undo (spec 3.3). When id is merged into fromId,
+ * Separate splits it off and stores a No, and Undo of a Combine only splits
+ * it off. Otherwise this is a No, and Undo of a No removes it. */
+export async function separateEntities(sql: Sql, id: number, fromId: number, undo: boolean): Promise<NameResult> {
+  const rows = await loadNameRows(sql, [id, fromId]);
+  for (const key of [id, fromId]) {
+    if (!rows.has(key)) return { ok: false, status: 404, error: `No entity with id ${key}.` };
+  }
+  const member = rows.get(id)!;
+  const merged = member.merged_into !== null && Number(member.merged_into) === fromId;
+  if (merged) await splitMember(sql, id, fromId, toLevel(member.attention));
+  if (merged && undo) return { ok: true };
+  if (undo) await removeNo(sql, id, fromId);
+  else await storeNo(sql, id, fromId);
+  return { ok: true };
+}
+
+// ---- Same-as suggestion (spec 3.6) ----
+
+/** fold(text) of spec 1.3: accents and case folded, punctuation as spaces. */
+export function fold(text: string): string {
+  return foldText(text).replace(/[\p{P}\p{S}]/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+export interface SameAsRow {
+  id: number | null;
+  nameNorm: string | null;
+  name: string;
+  articleIds: number[];
+  notAliases: string[];
+}
+
+export interface SameAsMatch {
+  id: number | null;
+  nameNorm: string | null;
+  name: string;
+  shared: number;
+  total: number;
+}
+
+function containsWords(inner: string, outer: string): boolean {
+  const outerWords = new Set(outer.split(" "));
+  return inner.split(" ").every((word) => outerWords.has(word));
+}
+
+function refusesName(row: SameAsRow, other: SameAsRow): boolean {
+  const name = fold(other.name);
+  return row.notAliases.some((n) => fold(n) === name);
+}
+
+function sharedCount(a: SameAsRow, b: SameAsRow): number {
+  const bIds = new Set(b.articleIds);
+  return a.articleIds.filter((id) => bIds.has(id)).length;
+}
+
+function sameAsFor(a: SameAsRow, rows: SameAsRow[]): SameAsMatch | null {
+  const foldedA = fold(a.name);
+  let best: SameAsMatch | null = null;
+  for (const b of rows) {
+    const foldedB = fold(b.name);
+    if (foldedA === foldedB || !containsWords(foldedA, foldedB)) continue;
+    if (refusesName(a, b) || refusesName(b, a)) continue;
+    const shared = sharedCount(a, b);
+    if (a.articleIds.length === 0 || shared * 2 < a.articleIds.length) continue;
+    const better = best === null || shared > best.shared || (shared === best.shared && b.name.length > best.name.length);
+    if (better) best = { id: b.id, nameNorm: b.nameNorm, name: b.name, shared, total: a.articleIds.length };
+  }
+  return best;
+}
+
+/** Pure. For each row, the longer name it is probably part of: every word
+ * of fold(a) is in fold(b), half or more of a's articles are b's, and no
+ * stored No. Most shared articles wins, then the longer name. A suggestion
+ * only: nothing combines on it. */
+export function sameAs(rows: SameAsRow[]): (SameAsMatch | null)[] {
+  return rows.map((a) => sameAsFor(a, rows));
 }

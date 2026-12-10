@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { assembleEntityFacts, groupMembersById, loadEntityFacts } from "../entity-facts";
+import { assembleEntityFacts, groupMembersById, joinCombined, loadEntityFacts } from "../entity-facts";
 import type { Sql, SqlRow } from "../db";
 
 const NOW = new Date("2026-03-15T12:00:00Z");
@@ -73,14 +73,15 @@ describe("loadEntityFacts", () => {
     await expect(loadEntityFacts(sql, Array.from({ length: 2001 }, (_, i) => String(i)), NOW)).rejects.toThrow();
   });
 
-  it("loads merge groups, three ANY queries and one volume query, with no INTERVAL literal", async () => {
-    const { sql, calls } = makeSql([[], [entity], [], [], []]);
+  it("loads merge groups and combined names, three ANY queries and one volume query, with no INTERVAL literal", async () => {
+    const { sql, calls } = makeSql([[], [], [entity], [], [], []]);
     const result = await loadEntityFacts(sql, ["1"], NOW);
     expect(result.get("1")?.id).toBe("1");
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     expect(calls[0].query).toContain("status <> 'dismissed'");
-    expect(calls[4].query).toContain("volume_mentions");
-    for (const call of calls.slice(1, 4)) {
+    expect(calls[1].query).toContain("merged_into IS NOT NULL");
+    expect(calls[5].query).toContain("volume_mentions");
+    for (const call of calls.slice(2, 5)) {
       expect(call.query).toContain("= ANY(");
       expect(call.query).not.toContain("INTERVAL");
     }
@@ -129,5 +130,16 @@ describe("merged growth", () => {
     ]);
     expect(map.get("1")?.sort()).toEqual(["1", "2"]);
     expect(map.has("3")).toBe(false);
+  });
+});
+
+describe("joinCombined", () => {
+  it("adds a combined entity to its main's display group, and gives a lone main a group", () => {
+    const display = new Map([["1", ["1", "2"]], ["2", ["1", "2"]]]);
+    const joined = joinCombined(display, [{ id: "7", mainId: "2" }, { id: "9", mainId: "5" }]);
+    expect(joined.get("1")).toEqual(["1", "2", "7"]);
+    expect(joined.get("7")).toEqual(["1", "2", "7"]);
+    expect(joined.get("5")).toEqual(["5", "9"]);
+    expect(display.get("1")).toEqual(["1", "2"]);
   });
 });

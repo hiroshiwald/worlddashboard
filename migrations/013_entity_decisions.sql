@@ -15,6 +15,7 @@ ALTER TABLE entities ADD COLUMN not_aliases TEXT[] NOT NULL DEFAULT '{}';
 
 UPDATE entities SET attention = 'watch' WHERE followed = true;
 UPDATE entities SET attention = 'ignore' WHERE status = 'dismissed';
+UPDATE entities SET followed = false WHERE attention = 'ignore';
 
 -- One row per article link a combined member had when it was combined.
 -- added is true when the main entity lacked that article, so Separate can
@@ -51,9 +52,10 @@ CREATE INDEX candidate_articles_article_idx ON candidate_articles (article_id);
 
 -- Data fixes (spec 2.4). The Wikidata fame check copied other entities'
 -- names onto these three, so all their aliases become not_aliases.
+-- "Iran-" matches any dash, with or without a space before it.
 UPDATE entities
 SET not_aliases = not_aliases || aliases, aliases = '{}', wiki_title = NULL
-WHERE canonical_name IN ('Fed', 'EU', 'Iran-');
+WHERE canonical_name IN ('Fed', 'EU') OR canonical_name ~ '^Iran\s*[-–—]$';
 
 UPDATE entities
 SET aliases = ARRAY(SELECT a FROM unnest(aliases) AS a WHERE lower(a) NOT IN ('gaza', 'west bank')),

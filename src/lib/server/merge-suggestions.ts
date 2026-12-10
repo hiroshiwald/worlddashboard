@@ -15,9 +15,12 @@ export interface MergeSuggestionMember extends MergeSuggestionEntity {
 }
 
 export interface MergeSuggestionGroup {
+  /** The main name: first in main-name order (docs/entities-spec.md 1.6). */
   canonical: MergeSuggestionEntity;
   members: MergeSuggestionMember[];
   reason: MergeReason;
+  /** The Wikipedia title that 2 or more members share, else null. */
+  wikiTitle: string | null;
 }
 
 interface Candidate extends MergeEntity {
@@ -41,6 +44,20 @@ export function computeReason(members: MergeEntity[]): MergeReason {
     return "alias+wiki";
   }
   return wiki ? "wiki" : "alias";
+}
+
+/** Pure. The Wikipedia title that 2 or more members share, else null. */
+export function sharedWikiTitle(members: MergeEntity[]): string | null {
+  for (let i = 0; i < members.length; i += 1) {
+    for (let j = i + 1; j < members.length; j += 1) {
+      if (sharesWikiTitle(members[i], members[j])) return members[i].wikiTitle;
+    }
+  }
+  return null;
+}
+
+function summedMentions(memberIds: string[], byId: Map<string, Candidate>): number {
+  return memberIds.reduce((sum, id) => sum + (byId.get(id) as Candidate).mentions, 0);
 }
 
 function toCandidate(row: SqlRow, mentions: Map<string, number>): Candidate {
@@ -70,7 +87,8 @@ export function assembleMergeSuggestions(
   }
   const candidates = entityRows.map((row) => toCandidate(row, mentions));
   const byId = new Map(candidates.map((c) => [c.id, c]));
-  return buildMergeGroups(candidates)
+  return buildMergeGroups(candidates, "main-name")
+    .sort((a, b) => summedMentions(b.memberIds, byId) - summedMentions(a.memberIds, byId))
     .slice(0, limit)
     .map((group) => {
       const members = group.memberIds.map((id) => byId.get(id) as Candidate);
@@ -85,6 +103,7 @@ export function assembleMergeSuggestions(
           status: m.status,
         })),
         reason: computeReason(members),
+        wikiTitle: sharedWikiTitle(members),
       };
     });
 }

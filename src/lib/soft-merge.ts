@@ -219,6 +219,28 @@ function compareCanonical(a: MergeEntity, b: MergeEntity): number {
   return 0;
 }
 
+function isOwnWikiTitle(e: MergeEntity): boolean {
+  return e.wikiTitle !== null && normalizeName(e.name) === normalizeName(e.wikiTitle);
+}
+
+// Main-name order (docs/entities-spec.md 1.6): a name equal to its own
+// Wikipedia title, then more mentions, then the longer name, then A to Z.
+function compareMainName(a: MergeEntity, b: MergeEntity): number {
+  const aOwn = isOwnWikiTitle(a);
+  if (aOwn !== isOwnWikiTitle(b)) {
+    return aOwn ? -1 : 1;
+  }
+  if (a.mentions !== b.mentions) {
+    return b.mentions - a.mentions;
+  }
+  if (a.name.length !== b.name.length) {
+    return b.name.length - a.name.length;
+  }
+  return a.name.localeCompare(b.name) || compareCanonical(a, b);
+}
+
+export type GroupOrder = "display" | "main-name";
+
 function toMergeGroup(ranked: MergeEntity[]): MergeGroup {
   const [canonical, ...rest] = ranked;
   return {
@@ -228,12 +250,16 @@ function toMergeGroup(ranked: MergeEntity[]): MergeGroup {
   };
 }
 
-export function buildMergeGroups(entities: MergeEntity[]): MergeGroup[] {
+/** `display` (the default) keeps the canonical choice every tab shows.
+ * `main-name` puts the main name first, for the owner's Combine. */
+export function buildMergeGroups(entities: MergeEntity[], order: GroupOrder = "display"): MergeGroup[] {
   entities.forEach((e) => assertValidEntity(e));
   assertUniqueIds(entities);
+  let compare = compareCanonical;
+  if (order === "main-name") compare = compareMainName;
   return findComponents(entities)
     .filter((members) => members.length >= 2 && isConsistent(members))
-    .map((members) => [...members].sort(compareCanonical))
-    .sort((a, b) => compareCanonical(a[0], b[0]))
+    .map((members) => [...members].sort(compare))
+    .sort((a, b) => compare(a[0], b[0]))
     .map(toMergeGroup);
 }

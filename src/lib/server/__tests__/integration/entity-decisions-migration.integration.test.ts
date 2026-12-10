@@ -46,6 +46,8 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     expect((await entity("Followed")).attention).toBe("watch");
     expect((await entity("Dismissed")).attention).toBe("ignore");
     expect((await entity("Both")).attention).toBe("ignore");
+    const [both] = await sql!`SELECT followed FROM entities WHERE canonical_name = 'Both'`;
+    expect(both.followed).toBe(false);
     expect((await entity("Plain")).attention).toBeNull();
   });
 
@@ -53,11 +55,15 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     await insertEntity("Fed", { aliases: ["Russia", "Russian Federation"], wikiTitle: "Russia" });
     await insertEntity("EU", { aliases: ["United States"], wikiTitle: "United States" });
     await insertEntity("Iran-", { aliases: ["Iran"], wikiTitle: "Iran" });
+    await insertEntity("Iran –", { aliases: ["Persia"], wikiTitle: "Iran" });
+    await insertEntity("Iran", { aliases: ["Persia"], wikiTitle: "Iran" });
     await applyMigrations(pool!, only013);
 
     expect(await entity("Fed")).toEqual({ attention: null, aliases: [], not_aliases: ["Russia", "Russian Federation"], wiki_title: null });
     expect((await entity("EU")).not_aliases).toEqual(["United States"]);
     expect((await entity("Iran-")).aliases).toEqual([]);
+    expect((await entity("Iran –")).not_aliases).toEqual(["Persia"]);
+    expect(await entity("Iran")).toMatchObject({ aliases: ["Persia"], wiki_title: "Iran" });
   });
 
   it("moves Gaza and West Bank off Palestine and Brussels off Belgium, keeping other aliases", async () => {
