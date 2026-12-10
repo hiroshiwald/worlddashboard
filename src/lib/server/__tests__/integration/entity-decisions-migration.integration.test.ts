@@ -142,6 +142,14 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     await expect(pool!.query(await lastStatement())).rejects.toThrow('relation "merged_links" does not exist');
   });
 
+  it("fails in its last statement when a new entity_candidates column is missing, though entities has one of that name", async () => {
+    await insertEntity("Plain", {});
+    await applyMigrations(pool!, only013);
+    await sql!`ALTER TABLE entity_candidates DROP COLUMN fame`;
+
+    await expect(pool!.query(await lastStatement())).rejects.toThrow('column c.fame does not exist');
+  });
+
   it("gives ignore to a dismissed and followed name when a half run skipped the ignore update", async () => {
     await insertEntity("Both", { status: "dismissed", followed: true });
     const statements = await statements013();

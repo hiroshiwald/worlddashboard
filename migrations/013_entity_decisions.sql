@@ -86,15 +86,16 @@ CREATE TABLE IF NOT EXISTS merged_links (
 );
 
 -- Check: fails with "Not finished, click Run again" when the run is not
--- complete. A missing table or column fails by name. For a missed row,
+-- complete. A missing table or column fails by name: each column names
+-- its table, because entities has columns of the same names. For a missed row,
 -- or a missing index or type check, the cast fails and names a row. The
 -- text joins a column, so PostgreSQL casts it only for a returned row.
 SELECT CAST('Not finished, click Run again. Name ' || e.canonical_name AS INT)
 FROM entities AS e
-WHERE EXISTS (SELECT name_norm, article_id FROM candidate_articles WHERE false)
-   OR EXISTS (SELECT wiki_title, fame, fame_checked_at, wiki_pageviews_monthly FROM entity_candidates WHERE false)
-   OR EXISTS (SELECT entity_id, article_id, added FROM merged_links WHERE false)
-   OR EXISTS (SELECT snooze_at, returned_at FROM entities WHERE false)
+WHERE EXISTS (SELECT ca.name_norm, ca.article_id FROM candidate_articles AS ca WHERE false)
+   OR EXISTS (SELECT c.wiki_title, c.fame, c.fame_checked_at, c.wiki_pageviews_monthly FROM entity_candidates AS c WHERE false)
+   OR EXISTS (SELECT ml.entity_id, ml.article_id, ml.added FROM merged_links AS ml WHERE false)
+   OR EXISTS (SELECT e.snooze_at, e.returned_at WHERE false)
    OR to_regclass('candidate_articles_article_idx') IS NULL
    OR NOT EXISTS (
      SELECT 1 FROM pg_constraint
