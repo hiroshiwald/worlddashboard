@@ -9,10 +9,12 @@ import { runDetectors, computeWarmupState, WarmupState } from "@/lib/server/dete
 import { persistSignals } from "@/lib/server/signal-store";
 import { runFameSweep, runCandidateFameSweep, FameSweepStats, SWEEP_WALL_CLOCK_BUDGET_MS } from "@/lib/server/fame-sweep";
 import { wakeSnoozed } from "@/lib/server/names";
+import { recordFeedChecks } from "@/lib/server/feed-status";
+import type { FeedDiagnostic } from "@/lib/types";
 
 const ingestCache = new Map<string, CacheEntry>();
 
-function loadSources(): SourceMeta[] {
+export function loadSources(): SourceMeta[] {
   return sourcesData.map((s) => ({
     name: s.name,
     category: s.category,
@@ -79,6 +81,17 @@ async function runCandidateFameStage(sql: Sql, entitySweep: FameSweepStats | nul
   }
 }
 
+// Non-fatal like the fame sweep: the Status tab is a view of ingest, so a
+// failed write of fetch results must not stop the collection itself.
+async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[]): Promise<number | null> {
+  try {
+    return await recordFeedChecks(sql, diagnostics, new Date());
+  } catch (err) {
+    console.error('[ingest] stage "record-feed-checks" failed (non-fatal, continuing)', err);
+    return null;
+  }
+}
+
 export interface IngestResult {
   status: number;
   body: Record<string, unknown>;
@@ -103,13 +116,14 @@ export async function runIngest(): Promise<IngestResult> {
       return { status: 200, body: { paused: true, since: settings.activity_paused_since } };
     }
 
-    const { items, feedsAttempted, feedsSucceeded } = await runStage("fetch-feeds", () =>
+    const { items, feedsAttempted, feedsSucceeded, feedDiagnostics } = await runStage("fetch-feeds", () =>
       fetchAllFeeds(loadSources(), ingestCache),
     );
     counts.feedsSucceeded = feedsSucceeded;
     counts.feedsAttempted = feedsAttempted;
 
     const sql = getSql();
+    counts.feedChecks = await recordFeedChecksStage(sql, feedDiagnostics);
     const { inserted, duplicates } = await runStage("persist-articles", () => persistArticles(sql, items));
     counts.inserted = inserted;
     counts.duplicates = duplicates;

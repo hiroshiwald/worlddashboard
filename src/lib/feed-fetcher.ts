@@ -268,12 +268,10 @@ async function fetchSingleFeed(
     return result;
   }
 
-  // On failure, serve stale cache if available (up to 30 min)
+  // On failure, serve stale cache if available (up to 30 min). The
+  // diagnostic keeps this fetch's failure, so feed status records it.
   if (cached && now - cached.timestamp < CACHE_STALE_MAX_MS) {
-    return {
-      items: cached.items,
-      diagnostic: { ...cached.diagnostic, fromCache: true, durationMs: result.diagnostic.durationMs },
-    };
+    return { items: cached.items, diagnostic: { ...result.diagnostic, fromCache: true } };
   }
 
   return result;
@@ -300,6 +298,12 @@ async function fetchDirect(source: SourceMeta): Promise<PhaseOutcome> {
         const text = await res.text();
         const items = parseFeedXml(text, source);
         if (items.length > 0) return { ok: true, items };
+        if (/<(item|entry)[\s>]/i.test(text)) {
+          error = "No items from the last 7 days";
+          errorType = "no_recent_items";
+        } else {
+          error = "The answer holds no feed items";
+        }
         break; // 200 OK but no items — don't retry
       }
       const classified = classifyError(null, res);
@@ -395,8 +399,10 @@ async function doFetchSingleFeed(source: SourceMeta): Promise<SingleFeedResult> 
     sourceName: source.name, sourceUrl: source.url, phase, durationMs: Date.now() - start,
   });
 
+  // A valid but quiet direct answer says the most about the feed, so a later
+  // phase's error does not replace it.
   const accumulate = (o: PhaseOutcome & { ok: false }) => {
-    if (o.error) { lastError = o.error; lastErrorType = o.errorType; }
+    if (o.error && lastErrorType !== "no_recent_items") { lastError = o.error; lastErrorType = o.errorType; }
     if (o.httpStatus !== undefined) lastHttpStatus = o.httpStatus;
   };
 
@@ -436,15 +442,16 @@ interface FetchAllResult {
   feedDiagnostics: FeedDiagnostic[];
 }
 
+/** The sources that fetchAllFeeds fetches. */
+export function isFetchableFeed(s: SourceMeta): boolean {
+  return (s.type.includes("RSS") || s.type.includes("Atom")) && s.url.startsWith("http");
+}
+
 export async function fetchAllFeeds(
   sources: SourceMeta[],
   cache: Map<string, CacheEntry>,
 ): Promise<FetchAllResult> {
-  const rssFeeds = sources.filter(
-    (s) =>
-      (s.type.includes("RSS") || s.type.includes("Atom")) &&
-      s.url.startsWith("http")
-  );
+  const rssFeeds = sources.filter(isFetchableFeed);
 
   const results = await Promise.allSettled(
     rssFeeds.map((source) => fetchSingleFeed(source, cache))

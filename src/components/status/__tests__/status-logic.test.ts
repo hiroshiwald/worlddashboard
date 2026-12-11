@@ -1,0 +1,87 @@
+import { describe, it, expect } from "vitest";
+import type { FeedStatus } from "@/lib/server/feed-status";
+import { countByState, dayMark, dayTitle, isQuiet, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
+
+function feed(over: Partial<FeedStatus>): FeedStatus {
+  return {
+    name: "Feed", category: "News", url: "https://f.example/rss", state: "ok",
+    in7d: 0, in30d: 0, read30d: 0, lastArrivalAt: null, lastCheckedAt: null, lastOkAt: null, lastError: null, days: [],
+    ...over,
+  };
+}
+
+const feeds = [
+  feed({ name: "Charlie", state: "ok", in30d: 50, category: "Tech" }),
+  feed({ name: "Alpha", state: "broken", in30d: 5 }),
+  feed({ name: "Bravo", state: "failing", in30d: 50 }),
+  feed({ name: "Delta", state: "unchecked", in30d: 0 }),
+];
+
+describe("countByState", () => {
+  it("counts every state and the total", () => {
+    expect(countByState(feeds)).toEqual({ all: 4, broken: 1, failing: 1, unchecked: 1, ok: 1 });
+  });
+});
+
+describe("visibleFeeds", () => {
+  const names = (list: FeedStatus[]) => list.map((f) => f.name);
+  it("puts broken feeds first by default", () => {
+    expect(names(visibleFeeds(feeds, "all", "", { key: "state", desc: false }))).toEqual(["Alpha", "Bravo", "Delta", "Charlie"]);
+  });
+  it("sorts numbers high to low with names breaking ties", () => {
+    expect(names(visibleFeeds(feeds, "all", "", { key: "in30d", desc: true }))).toEqual(["Bravo", "Charlie", "Alpha", "Delta"]);
+  });
+  it("keeps one state, and matches the search on name or category", () => {
+    expect(names(visibleFeeds(feeds, "broken", "", { key: "name", desc: false }))).toEqual(["Alpha"]);
+    expect(names(visibleFeeds(feeds, "all", " tech ", { key: "name", desc: false }))).toEqual(["Charlie"]);
+    expect(names(visibleFeeds(feeds, "all", "brav", { key: "name", desc: false }))).toEqual(["Bravo"]);
+  });
+});
+
+describe("nextSort", () => {
+  it("turns the direction on the same column and starts numbers high to low", () => {
+    expect(nextSort({ key: "in7d", desc: true }, "in7d")).toEqual({ key: "in7d", desc: false });
+    expect(nextSort({ key: "state", desc: false }, "read30d")).toEqual({ key: "read30d", desc: true });
+    expect(nextSort({ key: "in7d", desc: true }, "name")).toEqual({ key: "name", desc: false });
+  });
+});
+
+describe("reasonLine", () => {
+  it("names the last success and the error of a broken feed", () => {
+    expect(reasonLine(feed({ state: "broken", lastOkAt: "2026-12-03T08:00:00Z", lastError: "HTTP 403" }))).toBe("No successful fetch since Dec 3. HTTP 403");
+    expect(reasonLine(feed({ state: "broken", lastError: "HTTP 404" }))).toBe("No successful fetch on record. HTTP 404");
+  });
+  it("names the error of a failing feed and nothing for others", () => {
+    expect(reasonLine(feed({ state: "failing", lastError: "Request timed out" }))).toBe("Last fetch failed: Request timed out");
+    expect(reasonLine(feed({ state: "ok" }))).toBeNull();
+    expect(reasonLine(feed({ state: "unchecked" }))).toBeNull();
+  });
+});
+
+describe("isQuiet", () => {
+  const now = "2026-12-11T12:00:00Z";
+  it("is true after 7 days without an arrival, or with none", () => {
+    expect(isQuiet(feed({ lastArrivalAt: "2026-12-04T11:59:00Z" }), now)).toBe(true);
+    expect(isQuiet(feed({ lastArrivalAt: null }), now)).toBe(true);
+    expect(isQuiet(feed({ lastArrivalAt: "2026-12-04T12:01:00Z" }), now)).toBe(false);
+  });
+});
+
+describe("readPercent", () => {
+  it("rounds the read share, and is null with no arrivals", () => {
+    expect(readPercent(feed({ in30d: 3, read30d: 1 }))).toBe(33);
+    expect(readPercent(feed({ in30d: 0, read30d: 0 }))).toBeNull();
+  });
+});
+
+describe("dayMark and dayTitle", () => {
+  it("marks days by their failed share", () => {
+    expect(dayMark({ day: "2026-12-01", arrived: 0, checks: 0, failures: 0 })).toBe("none");
+    expect(dayMark({ day: "2026-12-01", arrived: 0, checks: 4, failures: 1 })).toBe("some");
+    expect(dayMark({ day: "2026-12-01", arrived: 0, checks: 4, failures: 4 })).toBe("all");
+  });
+  it("describes a day", () => {
+    expect(dayTitle({ day: "2026-12-01", arrived: 1, checks: 4, failures: 1 })).toBe("Dec 1: 1 new article, 1 of 4 fetches failed");
+    expect(dayTitle({ day: "2026-12-01", arrived: 2, checks: 0, failures: 0 })).toBe("Dec 1: 2 new articles, no fetch results");
+  });
+});
