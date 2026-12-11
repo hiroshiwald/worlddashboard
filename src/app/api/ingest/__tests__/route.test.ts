@@ -63,7 +63,7 @@ describe("POST /api/ingest stage attribution", () => {
   });
 
   it("returns all counts and 200 when every stage succeeds, including warmup and llm stats", async () => {
-    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5 });
+    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5, feedDiagnostics: [] });
     persistArticles.mockResolvedValue({ inserted: 2, duplicates: 1 });
     sweepRetention.mockResolvedValue(undefined);
     const llmStats = { used: true, articles: 4, monthCostUsd: 0.12 };
@@ -85,7 +85,7 @@ describe("POST /api/ingest stage attribution", () => {
   });
 
   it("attributes a detect-signals failure while still reporting entities and earlier counts", async () => {
-    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5 });
+    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5, feedDiagnostics: [] });
     persistArticles.mockResolvedValue({ inserted: 2, duplicates: 1 });
     sweepRetention.mockResolvedValue(undefined);
     processNewArticles.mockResolvedValue({ articlesProcessed: 1, mentionsWritten: 1, newEntities: 0, candidatesTouched: 0 });
@@ -113,7 +113,7 @@ describe("POST /api/ingest stage attribution", () => {
   });
 
   it("attributes a process-entities failure while still reporting the counts already computed", async () => {
-    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5 });
+    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5, feedDiagnostics: [] });
     persistArticles.mockResolvedValue({ inserted: 2, duplicates: 1 });
     sweepRetention.mockResolvedValue(undefined);
     processNewArticles.mockRejectedValue(new Error("boom"));
@@ -128,7 +128,7 @@ describe("POST /api/ingest stage attribution", () => {
   });
 
   it("attributes a persist-articles failure and does not run sweep or entities", async () => {
-    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5 });
+    fetchAllFeeds.mockResolvedValue({ items: [], feedsAttempted: 5, feedsSucceeded: 5, feedDiagnostics: [] });
     persistArticles.mockRejectedValue(new Error("db unreachable"));
 
     const res = await POST(authedRequest());

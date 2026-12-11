@@ -6,7 +6,7 @@ import type { SessionState } from "@/hooks/useSession";
 import PauseActivityButton from "./PauseActivityButton";
 import AdminAuthControl from "./AdminAuthControl";
 
-type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap";
+type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap" | "status";
 
 interface HeaderBarProps {
   dark: boolean;
@@ -120,6 +120,7 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: "entitymap", label: "Entity map" },
   { key: "network", label: "Network" },
   { key: "map", label: "Map" },
+  { key: "status", label: "Status" },
 ];
 
 function SearchInput({

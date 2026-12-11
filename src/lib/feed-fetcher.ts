@@ -177,6 +177,42 @@ export function parseFeedXml(xml: string, source: SourceMeta): FeedItem[] {
   return parseRssItems(xml, source);
 }
 
+// ─── Quiet feeds ───
+const WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // the window the parsers keep
+
+function itemTime(block: string): number | null {
+  const raw =
+    extractTag(block, "pubDate") || extractTag(block, "dc:date") ||
+    extractTag(block, "updated") || extractTag(block, "published");
+  if (!raw) return null;
+  const t = new Date(raw).getTime();
+  if (Number.isNaN(t)) return null;
+  return t;
+}
+
+/** Pure. True when the answer holds at least one item or entry, and each one
+ * has a parseable date before the cutoff. A channel-level pubDate does not
+ * count. An item without a parseable date gives false: it can be a new item. */
+export function allItemsBefore(xml: string, cutoff: number): boolean {
+  const blockRegex = /<(item|entry)[\s>]([\s\S]*?)<\/\1>/gi;
+  let found = false;
+  let match;
+  while ((match = blockRegex.exec(xml)) !== null) {
+    const t = itemTime(match[2]);
+    if (t === null || t >= cutoff) return false;
+    found = true;
+  }
+  return found;
+}
+
+// The outcome of a feed answer that gave no items: quiet when each of its items
+// is older than the window. Null when an item has no parseable date, or when
+// recent items were all dropped (ads, no title): those answers are failures.
+function quietOutcome(xml: string): PhaseOutcome | null {
+  if (!allItemsBefore(xml, Date.now() - WINDOW_MS)) return null;
+  return { ok: false, error: "No items from the last 7 days", errorType: "no_recent_items" };
+}
+
 // ─── Fetch with relay fallback + caching ───
 
 const FETCH_HEADERS: Record<string, string> = {
@@ -268,12 +304,10 @@ async function fetchSingleFeed(
     return result;
   }
 
-  // On failure, serve stale cache if available (up to 30 min)
+  // On failure, serve stale cache if available (up to 30 min). The
+  // diagnostic keeps this fetch's failure, so feed status records it.
   if (cached && now - cached.timestamp < CACHE_STALE_MAX_MS) {
-    return {
-      items: cached.items,
-      diagnostic: { ...cached.diagnostic, fromCache: true, durationMs: result.diagnostic.durationMs },
-    };
+    return { items: cached.items, diagnostic: { ...result.diagnostic, fromCache: true } };
   }
 
   return result;
@@ -300,6 +334,10 @@ async function fetchDirect(source: SourceMeta): Promise<PhaseOutcome> {
         const text = await res.text();
         const items = parseFeedXml(text, source);
         if (items.length > 0) return { ok: true, items };
+        const quiet = quietOutcome(text);
+        if (quiet !== null) return quiet;
+        error = "The answer holds no usable feed items";
+        errorType = undefined;
         break; // 200 OK but no items — don't retry
       }
       const classified = classifyError(null, res);
@@ -347,6 +385,8 @@ async function fetchViaRelay(
       if (text.includes("<rss") || text.includes("<feed") || text.includes("<channel")) {
         const items = parseFeedXml(text, source);
         if (items.length > 0) return { ok: true, items };
+        const quiet = quietOutcome(text);
+        if (quiet !== null) return quiet;
       }
       return { ok: false };
     }
@@ -372,6 +412,8 @@ async function fetchFromAltUrl(source: SourceMeta): Promise<PhaseOutcome> {
       const text = await res.text();
       const items = parseFeedXml(text, source);
       if (items.length > 0) return { ok: true, items };
+      const quiet = quietOutcome(text);
+      if (quiet !== null) return quiet;
       return { ok: false };
     }
     const classified = classifyError(null, res);
@@ -395,8 +437,10 @@ async function doFetchSingleFeed(source: SourceMeta): Promise<SingleFeedResult> 
     sourceName: source.name, sourceUrl: source.url, phase, durationMs: Date.now() - start,
   });
 
+  // A valid but quiet direct answer says the most about the feed, so a later
+  // phase's error does not replace it.
   const accumulate = (o: PhaseOutcome & { ok: false }) => {
-    if (o.error) { lastError = o.error; lastErrorType = o.errorType; }
+    if (o.error && lastErrorType !== "no_recent_items") { lastError = o.error; lastErrorType = o.errorType; }
     if (o.httpStatus !== undefined) lastHttpStatus = o.httpStatus;
   };
 
@@ -436,15 +480,16 @@ interface FetchAllResult {
   feedDiagnostics: FeedDiagnostic[];
 }
 
+/** The sources that fetchAllFeeds fetches. */
+export function isFetchableFeed(s: SourceMeta): boolean {
+  return (s.type.includes("RSS") || s.type.includes("Atom")) && s.url.startsWith("http");
+}
+
 export async function fetchAllFeeds(
   sources: SourceMeta[],
   cache: Map<string, CacheEntry>,
 ): Promise<FetchAllResult> {
-  const rssFeeds = sources.filter(
-    (s) =>
-      (s.type.includes("RSS") || s.type.includes("Atom")) &&
-      s.url.startsWith("http")
-  );
+  const rssFeeds = sources.filter(isFetchableFeed);
 
   const results = await Promise.allSettled(
     rssFeeds.map((source) => fetchSingleFeed(source, cache))

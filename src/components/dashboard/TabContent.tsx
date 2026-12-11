@@ -60,6 +60,7 @@ function tabLoading(label: string) {
 
 const NewsfeedTab = dynamic(() => import("../newsfeed/NewsfeedTab"), { ssr: false, loading: tabLoading("newsfeed") });
 const EntityMapTab = dynamic(() => import("../entitymap/EntityMapTab"), { ssr: false, loading: tabLoading("entity map") });
+const StatusTab = dynamic(() => import("../status/StatusTab"), { ssr: false, loading: tabLoading("feed status") });
 
 interface TabContentProps {
   activeTab: string;
@@ -85,6 +86,7 @@ export default function TabContent({ activeTab, items, filteredItems, dark, sear
   }
   if (activeTab === "newsfeed") return <NewsfeedTab dark={dark} searchQuery={searchQuery} onOpenMap={onOpenMap} />;
   if (activeTab === "entitymap") return <EntityMapTab dark={dark} focus={mapFocus} />;
+  if (activeTab === "status") return <StatusTab dark={dark} searchQuery={searchQuery} />;
   if (items.length === 0) return null;
 
   switch (activeTab) {

@@ -5,7 +5,7 @@ import { FeedItem, SortConfig } from "@/lib/types";
 import { useFeed } from "@/hooks/useSources";
 import { getThemeClasses, ThemeClasses } from "@/lib/theme";
 
-export type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap";
+export type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap" | "status";
 
 /** What the Entity map opens on when another tab sends the reader there. */
 export type MapFocus = { kind: "entity"; id: string } | null;

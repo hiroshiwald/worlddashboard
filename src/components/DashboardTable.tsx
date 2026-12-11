@@ -8,13 +8,14 @@ import { TabKey } from "@/hooks/useDashboardTable";
 import { useSession } from "@/hooks/useSession";
 import { AdminProvider } from "./AdminContext";
 import { SnapshotProvider } from "./SnapshotContext";
+import { useReadTracking } from "@/hooks/useReadTracking";
 
 // Brief, Developments, and Entities are DB-backed and render independently
 // of the live feed items array (see TabContent.tsx) — every other tab needs
 // items to render at all, so only they should show the live-feed
 // loading/empty states.
 function isItemsDependentTab(activeTab: TabKey): boolean {
-  const dbBacked: TabKey[] = ["brief", "developments", "entities", "newsfeed", "entitymap"];
+  const dbBacked: TabKey[] = ["brief", "developments", "entities", "newsfeed", "entitymap", "status"];
   return !dbBacked.includes(activeTab);
 }
 
@@ -30,6 +31,7 @@ export default function DashboardTable() {
   } = useDashboardTable();
   const itemsDependentTab = isItemsDependentTab(activeTab);
   const session = useSession();
+  useReadTracking();
 
   return (
     <AdminProvider value={session.role === "admin"}>

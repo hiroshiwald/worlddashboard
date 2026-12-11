@@ -39,7 +39,8 @@ export type FeedErrorType =
   | "http_429"
   | "http_5xx"
   | "http_other"
-  | "unknown";
+  | "unknown"
+  | "no_recent_items"; // a valid feed whose newest item is older than 7 days
 
 export interface FeedDiagnostic {
   sourceName: string;

@@ -14,6 +14,7 @@ vi.mock("@/lib/server/detectors", () => ({ runDetectors: vi.fn(), computeWarmupS
 vi.mock("@/lib/server/signal-store", () => ({ persistSignals: vi.fn() }));
 vi.mock("@/lib/server/fame-sweep", () => ({ runFameSweep: vi.fn(), runCandidateFameSweep: vi.fn(), SWEEP_WALL_CLOCK_BUDGET_MS: 12000 }));
 vi.mock("@/lib/server/names", () => ({ wakeSnoozed: vi.fn() }));
+vi.mock("@/lib/server/feed-status", () => ({ recordFeedChecks: vi.fn() }));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
 const { getSql } = await import("@/lib/server/db");
@@ -24,6 +25,7 @@ const { runDetectors, computeWarmupState } = await import("@/lib/server/detector
 const { persistSignals } = await import("@/lib/server/signal-store");
 const { runFameSweep, runCandidateFameSweep } = await import("@/lib/server/fame-sweep");
 const { wakeSnoozed } = await import("@/lib/server/names");
+const { recordFeedChecks } = await import("@/lib/server/feed-status");
 const { runIngest } = await import("../run-ingest");
 
 const FAKE_SETTINGS = { surprise_k: 3, dismiss_cooldown_hours: 72, brief_max_blocks: 10, warmup_days: 7, llm_monthly_budget_usd: 5, activity_paused: 0, activity_paused_since: 0 };
@@ -51,6 +53,31 @@ beforeEach(() => {
   vi.mocked(runFameSweep).mockResolvedValue({ checked: 0, succeeded: 0, failed: 0, failureReasons: {} });
   vi.mocked(runCandidateFameSweep).mockReset().mockResolvedValue({ checked: 2, succeeded: 2, failed: 0, failureReasons: {} });
   vi.mocked(wakeSnoozed).mockResolvedValue(0);
+  vi.mocked(recordFeedChecks).mockReset().mockResolvedValue(0);
+});
+
+describe("runIngest: record-feed-checks stage", () => {
+  it("records the fetch diagnostics before the articles are written", async () => {
+    const diagnostics = [{ sourceName: "A", sourceUrl: "u", phase: "failed" as const, durationMs: 1, error: "HTTP 403" }];
+    vi.mocked(fetchAllFeeds).mockResolvedValue({ items: [], feedsAttempted: 1, feedsSucceeded: 0, relayConfigured: false, feedDiagnostics: diagnostics });
+    const order: string[] = [];
+    vi.mocked(recordFeedChecks).mockImplementation(async () => { order.push("checks"); return 1; });
+    vi.mocked(persistArticles).mockImplementation(async () => { order.push("persist"); return { inserted: 0, duplicates: 0 }; });
+    const result = await runIngest();
+    expect(vi.mocked(recordFeedChecks).mock.calls[0][1]).toBe(diagnostics);
+    expect(order).toEqual(["checks", "persist"]);
+    expect(result.body.feedChecks).toBe(1);
+  });
+
+  it("a failure logs loudly and does not abort the run", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(recordFeedChecks).mockRejectedValue(new Error('relation "feed_checks_daily" does not exist'));
+    const result = await runIngest();
+    expect(result.status).toBe(200);
+    expect(result.body.feedChecks).toBeNull();
+    expect(persistArticles).toHaveBeenCalled();
+    expect(error.mock.calls[0][0]).toMatch(/record-feed-checks/);
+  });
 });
 
 describe("runIngest: wake-snoozed stage", () => {

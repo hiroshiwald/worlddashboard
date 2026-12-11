@@ -1,0 +1,55 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { parseFeedStatus, useFeedStatus } from "../useFeedStatus";
+
+const feed = {
+  name: "A", category: "News", url: "https://a.example/rss", state: "ok", in7d: 1, in30d: 2, read30d: 0,
+  lastArrivalAt: "2026-12-10T09:00:00Z", lastCheckedAt: null, lastOkAt: null, lastError: null,
+  days: [{ day: "2026-12-11", arrived: 1, checks: 2, failures: 0 }],
+};
+const report = { now: "2026-12-11T00:00:00Z", lastRunAt: null, feeds: [feed] };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("parseFeedStatus", () => {
+  it("accepts a well-formed answer", () => {
+    expect(parseFeedStatus(report)).toBe(report);
+  });
+  it("throws on a wrong shape", () => {
+    const withFeed = (over: object) => ({ ...report, feeds: [{ ...feed, ...over }] });
+    const bad = [
+      null, {}, { ...report, feeds: {} }, { ...report, now: 5 }, { ...report, now: "x" }, { ...report, lastRunAt: 5 },
+      withFeed({ name: 5 }), withFeed({ state: "great" }), withFeed({ in7d: "1" }), withFeed({ days: {} }),
+      withFeed({ lastArrivalAt: "y" }), withFeed({ lastOkAt: 5 }), withFeed({ days: [{ day: "2026-12-11", arrived: "1", checks: 0, failures: 0 }] }),
+    ];
+    for (const answer of bad) {
+      expect(() => parseFeedStatus(answer)).toThrow("Unexpected feed status answer");
+    }
+  });
+});
+
+describe("useFeedStatus", () => {
+  async function loadWith(res: Response) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(res));
+    const { result } = renderHook(() => useFeedStatus());
+    expect(result.current.load.status).toBe("loading");
+    await waitFor(() => expect(result.current.load.status).not.toBe("loading"));
+    return result.current.load;
+  }
+
+  it("is ready with the parsed report", async () => {
+    expect(await loadWith(new Response(JSON.stringify(report)))).toEqual({ status: "ready", report });
+  });
+  it("says the database is not configured on 503", async () => {
+    expect(await loadWith(new Response("{}", { status: 503 }))).toEqual({ status: "error", message: "The database is not configured yet." });
+  });
+  it("names the status of another failure", async () => {
+    expect(await loadWith(new Response("{}", { status: 500 }))).toEqual({ status: "error", message: "Failed to load feed status (500)" });
+  });
+  it("fails on a malformed answer", async () => {
+    expect(await loadWith(new Response("{}"))).toEqual({ status: "error", message: "Unexpected feed status answer" });
+  });
+});
