@@ -3,7 +3,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { parseFeedStatus, useFeedStatus } from "../useFeedStatus";
 
-const feed = { name: "A", state: "ok", in7d: 1, in30d: 2, read30d: 0, days: [] };
+const feed = {
+  name: "A", category: "News", url: "https://a.example/rss", state: "ok", in7d: 1, in30d: 2, read30d: 0,
+  lastArrivalAt: "2026-12-10T09:00:00Z", lastCheckedAt: null, lastOkAt: null, lastError: null,
+  days: [{ day: "2026-12-11", arrived: 1, checks: 2, failures: 0 }],
+};
 const report = { now: "2026-12-11T00:00:00Z", lastRunAt: null, feeds: [feed] };
 
 afterEach(() => {
@@ -15,8 +19,14 @@ describe("parseFeedStatus", () => {
     expect(parseFeedStatus(report)).toBe(report);
   });
   it("throws on a wrong shape", () => {
-    for (const bad of [null, {}, { now: "x", feeds: {} }, { now: "x", feeds: [{ ...feed, state: "great" }] }, { now: "x", feeds: [{ ...feed, in7d: "1" }] }]) {
-      expect(() => parseFeedStatus(bad)).toThrow("Unexpected feed status answer");
+    const withFeed = (over: object) => ({ ...report, feeds: [{ ...feed, ...over }] });
+    const bad = [
+      null, {}, { ...report, feeds: {} }, { ...report, now: 5 }, { ...report, now: "x" }, { ...report, lastRunAt: 5 },
+      withFeed({ name: 5 }), withFeed({ state: "great" }), withFeed({ in7d: "1" }), withFeed({ days: {} }),
+      withFeed({ lastArrivalAt: "y" }), withFeed({ lastOkAt: 5 }), withFeed({ days: [{ day: "2026-12-11", arrived: "1", checks: 0, failures: 0 }] }),
+    ];
+    for (const answer of bad) {
+      expect(() => parseFeedStatus(answer)).toThrow("Unexpected feed status answer");
     }
   });
 });

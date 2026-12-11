@@ -34,10 +34,13 @@ function answer(body: unknown, status = 200): Response {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("StatusTab", () => {
   it("shows loading, then the feeds with the broken one first and its reason", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z")); // the browser clock must not set the ages
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
     render(<StatusTab dark={false} searchQuery="" />);
     expect(screen.getByText("Loading feed status…")).toBeTruthy();
@@ -45,7 +48,9 @@ describe("StatusTab", () => {
     const names = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("a")?.textContent);
     expect(names).toEqual(["Bad Feed", "Good Feed"]);
     expect(screen.getByText("No successful fetch on record. HTTP 404")).toBeTruthy();
-    expect(screen.getByText(/Last collection run 10 min ago\./)).toBeTruthy();
+    expect(screen.getByText(/Last collection run 10 min ago\./).textContent).not.toContain("No run since then");
+    expect(screen.getAllByText("1 h ago")).toHaveLength(2);
+    expect(screen.queryByText("No feeds match this filter.")).toBeNull();
   });
 
   it("filters by state", async () => {
@@ -56,12 +61,17 @@ describe("StatusTab", () => {
     expect(screen.getByText("Good Feed")).toBeTruthy();
   });
 
-  it("shows an error with Retry, and loads on Retry", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(answer({ error: "x" }, 500)).mockResolvedValueOnce(answer(report()));
+  it("shows an error with Retry; Retry shows loading, then the feeds", async () => {
+    let answerRetry: (res: Response) => void = () => {};
+    const retried = new Promise<Response>((resolve) => { answerRetry = resolve; });
+    const fetchMock = vi.fn().mockResolvedValueOnce(answer({ error: "x" }, 500)).mockReturnValueOnce(retried);
     vi.stubGlobal("fetch", fetchMock);
     render(<StatusTab dark={false} searchQuery="" />);
     expect((await screen.findByRole("alert")).textContent).toBe("Could not load feed status: Failed to load feed status (500)");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Loading feed status…")).toBeTruthy();
+    answerRetry(answer(report()));
     await screen.findByText("Bad Feed");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

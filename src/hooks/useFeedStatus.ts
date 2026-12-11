@@ -10,20 +10,40 @@ export type FeedStatusLoad =
 
 const STATES: FeedState[] = ["broken", "failing", "unchecked", "ok"];
 
+function isTime(value: unknown): boolean {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function isTimeOrNull(value: unknown): boolean {
+  if (value === null) return true;
+  return isTime(value);
+}
+
+function isNumbers(values: unknown[]): boolean {
+  return values.every((n) => typeof n === "number");
+}
+
+function isDay(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const d = value as Record<string, unknown>;
+  return typeof d.day === "string" && isNumbers([d.arrived, d.checks, d.failures]);
+}
+
 function isFeed(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const f = value as Record<string, unknown>;
-  const numbers = [f.in7d, f.in30d, f.read30d].every((n) => typeof n === "number");
-  return typeof f.name === "string" && STATES.includes(f.state as FeedState) && numbers && Array.isArray(f.days);
+  if (typeof f.name !== "string" || !STATES.includes(f.state as FeedState)) return false;
+  if (!isNumbers([f.in7d, f.in30d, f.read30d])) return false;
+  if (![f.lastArrivalAt, f.lastCheckedAt, f.lastOkAt].every(isTimeOrNull)) return false;
+  return Array.isArray(f.days) && f.days.every(isDay);
 }
 
 /** Pure. Checks the shape of a /api/feed-status answer; throws when it is wrong. */
 export function parseFeedStatus(data: unknown): FeedStatusReport {
   if (typeof data !== "object" || data === null) throw new Error("Unexpected feed status answer");
   const obj = data as Record<string, unknown>;
-  if (typeof obj.now !== "string" || !Array.isArray(obj.feeds) || !obj.feeds.every(isFeed)) {
-    throw new Error("Unexpected feed status answer");
-  }
+  if (!isTime(obj.now) || !isTimeOrNull(obj.lastRunAt)) throw new Error("Unexpected feed status answer");
+  if (!Array.isArray(obj.feeds) || !obj.feeds.every(isFeed)) throw new Error("Unexpected feed status answer");
   return obj as unknown as FeedStatusReport;
 }
 

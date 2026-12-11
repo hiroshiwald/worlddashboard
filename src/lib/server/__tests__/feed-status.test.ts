@@ -64,10 +64,12 @@ describe("parseReadLink", () => {
     expect(parseReadLink({ link: "https://a.example/story?id=1" })).toBe("https://a.example/story?id=1");
     expect(parseReadLink({ link: "http://a.example/x" })).toBe("http://a.example/x");
     expect(parseReadLink({ link: "https://a.example/with space" })).toBe("https://a.example/with space");
+    expect(parseReadLink({ link: "https://a.example/\u{1F600}" })).toBe("https://a.example/\u{1F600}");
   });
   it("refuses other bodies", () => {
     for (const body of [null, "x", {}, { link: 5 }, { link: "" }, { link: "javascript:alert(1)" }, { link: "/relative" },
-      { link: `https://a.example/${"x".repeat(8192)}` }, { link: "http://a.example/\u0000b" }]) {
+      { link: `https://a.example/${"x".repeat(8192)}` }, { link: "http://a.example/\u0000b" },
+      { link: "http://a.example/\ud800b" }]) {
       expect(parseReadLink(body)).toBeNull();
     }
   });

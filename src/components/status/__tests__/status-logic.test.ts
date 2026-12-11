@@ -67,6 +67,12 @@ describe("ageLabel and emptyMessage", () => {
     expect(ageLabel("2026-12-11T09:00:00Z", now)).toBe("3 h ago");
     expect(ageLabel("2026-12-06T11:00:00Z", now)).toBe("5 d ago");
   });
+  it("moves to the next unit at 60 minutes and at 24 hours", () => {
+    expect(ageLabel("2026-12-11T11:01:00Z", now)).toBe("59 min ago");
+    expect(ageLabel("2026-12-11T11:00:00Z", now)).toBe("1 h ago");
+    expect(ageLabel("2026-12-10T12:01:00Z", now)).toBe("23 h ago");
+    expect(ageLabel("2026-12-10T12:00:00Z", now)).toBe("1 d ago");
+  });
   it("names the search text when there is one", () => {
     expect(emptyMessage("  ")).toBe("No feeds match this filter.");
     expect(emptyMessage(" reuters ")).toBe("No feeds match \u201Creuters\u201D.");

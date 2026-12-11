@@ -103,6 +103,7 @@ export function parseReadLink(body: unknown): string | null {
   const link = (body as { link?: unknown }).link;
   if (typeof link !== "string" || link.length > MAX_LINK_LENGTH) return null;
   if (link.includes("\u0000")) return null; // PostgreSQL text cannot hold NUL
+  if (!link.isWellFormed()) return null; // a lone surrogate cannot be sent as UTF-8
   if (!/^https?:\/\//i.test(link)) return null;
   return link;
 }

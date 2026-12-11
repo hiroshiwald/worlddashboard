@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchAllFeeds, newestItemTime, type CacheEntry } from "../feed-fetcher";
+import { allItemsBefore, fetchAllFeeds, type CacheEntry } from "../feed-fetcher";
 import type { SourceMeta } from "../types";
 
 const source: SourceMeta = { name: "A", category: "News", tier: "1", url: "https://a.example/rss", type: "RSS" };
@@ -18,14 +18,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("newestItemTime", () => {
-  it("reads item and entry dates and ignores the channel date", () => {
+describe("allItemsBefore", () => {
+  const cutoff = Date.parse("2026-12-04T00:00:00Z");
+  it("is true when each item and entry date is before the cutoff, and ignores the channel date", () => {
     const xml = `<rss><channel><pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>
       <item><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item>
-      <item><dc:date>2026-12-03T10:00:00Z</dc:date></item><item><pubDate>no date</pubDate></item></channel></rss>`;
-    expect(newestItemTime(xml)).toBe(Date.parse("2026-12-03T10:00:00Z"));
-    expect(newestItemTime("<feed><entry><updated>2026-11-30T00:00:00Z</updated></entry></feed>")).toBe(Date.parse("2026-11-30T00:00:00Z"));
-    expect(newestItemTime("<html>Moved</html>")).toBeNull();
+      <item><dc:date>2026-12-03T10:00:00Z</dc:date></item></channel></rss>`;
+    expect(allItemsBefore(xml, cutoff)).toBe(true);
+    expect(allItemsBefore("<feed><entry><updated>2026-11-30T00:00:00Z</updated></entry></feed>", cutoff)).toBe(true);
+  });
+  it("is false when an item is not before the cutoff", () => {
+    expect(allItemsBefore("<item><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item><item><pubDate>Fri, 04 Dec 2026 00:00:00 GMT</pubDate></item>", cutoff)).toBe(false);
+  });
+  it("is false when an item has no parseable date", () => {
+    expect(allItemsBefore("<item><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item><item><pubDate>no date</pubDate></item>", cutoff)).toBe(false);
+    expect(allItemsBefore("<item><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item><item><title>Undated</title></item>", cutoff)).toBe(false);
+  });
+  it("is false when there are no items", () => {
+    expect(allItemsBefore("<html>Moved</html>", cutoff)).toBe(false);
   });
 });
 
@@ -56,6 +66,24 @@ describe("fetchAllFeeds diagnostics", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rss(german)));
     const result = await fetchAllFeeds([source], new Map());
     expect(result.feedDiagnostics[0]).toMatchObject({ phase: "failed", error: "The answer holds no usable feed items" });
+    expect(result.feedDiagnostics[0].errorType).toBeUndefined();
+  });
+
+  it("does not call a feed quiet when its recent dates do not parse but an old date does", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T12:00:00Z"));
+    const dated = (title: string, date: string) => `<item><title>${title}</title><link>https://a.example/${title}</link><pubDate>${date}</pubDate></item>`;
+    const feed = dated("neu", "Fr, 11 Dez 2026 10:00:00 +0100") + dated("alt", "Sa, 28 Nov 2026 10:00:00 +0100");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rss(feed)));
+    const result = await fetchAllFeeds([source], new Map());
+    expect(result.feedDiagnostics[0].errorType).toBeUndefined();
+  });
+
+  it("does not call a feed quiet when an undated item sits next to an old one", async () => {
+    const undated = '<item><title>Breaking news</title><link>https://a.example/b</link></item>';
+    const old = item("Summit communique published", new Date(Date.now() - 10 * 24 * 60 * 60 * 1000));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rss(undated + old)));
+    const result = await fetchAllFeeds([source], new Map());
     expect(result.feedDiagnostics[0].errorType).toBeUndefined();
   });
 

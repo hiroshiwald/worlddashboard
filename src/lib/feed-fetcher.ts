@@ -190,26 +190,26 @@ function itemTime(block: string): number | null {
   return t;
 }
 
-/** Pure. The newest parseable date of an item or entry, or null when none has
- * one. A channel-level pubDate does not count. */
-export function newestItemTime(xml: string): number | null {
+/** Pure. True when the answer holds at least one item or entry, and each one
+ * has a parseable date before the cutoff. A channel-level pubDate does not
+ * count. An item without a parseable date gives false: it can be a new item. */
+export function allItemsBefore(xml: string, cutoff: number): boolean {
   const blockRegex = /<(item|entry)[\s>]([\s\S]*?)<\/\1>/gi;
-  let newest: number | null = null;
+  let found = false;
   let match;
   while ((match = blockRegex.exec(xml)) !== null) {
     const t = itemTime(match[2]);
-    if (t === null) continue;
-    if (newest === null || t > newest) newest = t;
+    if (t === null || t >= cutoff) return false;
+    found = true;
   }
-  return newest;
+  return found;
 }
 
-// The outcome of a feed answer that gave no items: quiet when even its newest
-// item is older than the window. Null when the items did not parse, or when
+// The outcome of a feed answer that gave no items: quiet when each of its items
+// is older than the window. Null when an item has no parseable date, or when
 // recent items were all dropped (ads, no title): those answers are failures.
 function quietOutcome(xml: string): PhaseOutcome | null {
-  const newest = newestItemTime(xml);
-  if (newest === null || newest >= Date.now() - WINDOW_MS) return null;
+  if (!allItemsBefore(xml, Date.now() - WINDOW_MS)) return null;
   return { ok: false, error: "No items from the last 7 days", errorType: "no_recent_items" };
 }
 

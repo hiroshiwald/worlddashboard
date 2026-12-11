@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
@@ -20,10 +21,12 @@ function diag(sourceName: string, failedWith?: string): FeedDiagnostic {
   return { ...base, phase: "failed", error: failedWith };
 }
 
+// content_hash and title_signature are short hashes in production, as here.
 async function addArticle(source: string, link: string, firstSeenAt: string): Promise<void> {
+  const hash = createHash("sha256").update(link).digest("hex");
   await sql!`
     INSERT INTO articles (content_hash, title_signature, title, link, first_seen_at, source_name, source_category, source_tier)
-    VALUES (${link}, ${link}, ${link}, ${link}, ${firstSeenAt}::timestamptz, ${source}, 'News', '1')
+    VALUES (${hash}, ${hash}, 'Title', ${link}, ${firstSeenAt}::timestamptz, ${source}, 'News', '1')
   `;
 }
 
@@ -83,9 +86,17 @@ describe.skipIf(!TEST_DATABASE_URL)("feed status (real Postgres)", () => {
   });
 
   it("stores and marks an article with a link longer than a btree index row allows", async () => {
-    const link = `https://a.example/${"x".repeat(3200)}`;
+    // Random characters: Postgres compresses a repeated text below the btree limit.
+    const link = `https://a.example/${randomBytes(1600).toString("hex")}`;
     await addArticle("a", link, "2026-12-11T09:00:00Z");
     expect(await markRead(sql!, link, new Date("2026-12-11T11:00:00Z"))).toBe(1);
+  });
+
+  it("migration 014 removes the btree link index of its earlier draft", async () => {
+    await pool!.query("CREATE INDEX articles_link_idx ON articles (link)");
+    const text = await readFile(path.join(MIGRATIONS_DIR, "014_feed_status.sql"), "utf8");
+    for (const statement of splitStatements(text)) await pool!.query(statement);
+    await addArticle("a", `https://a.example/${randomBytes(1600).toString("hex")}`, "2026-12-11T09:00:00Z");
   });
 
   it("migration 014 runs again without error", async () => {
