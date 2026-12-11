@@ -98,7 +98,7 @@ The session checks that the database has the new storage places, then tells Verc
 
 For the session:
 1. Find the newest READY production deployment of main (`list_deployments`). Fetch `/api/names` and `/api/entities/merges` on its own URL with `web_fetch_vercel_url`. Every deployment uses the production database. Both must answer 200. A 500 with `column "attention" does not exist` in the runtime logs means that the owner ran the text in another database: ask for a screenshot of the Neon SQL Editor that shows the names of the branch and the database.
-2. Promote that deployment (`request_promote`). An Instant Rollback on Dec 10 turned off the automatic promotion of new deployments of main, so a merge alone does not change the live site.
+2. Promote that deployment (`request_promote`). This promote turned the automatic promotion of new deployments of main back on: the merge of pull request 87 went live by itself.
 3. Check that `/api/names`, `/api/feed` and `/api/entities/merges` on https://worlddashboard.vercel.app answer 200, and that the runtime logs show no new errors.
 
 ### Step 3: Open the new screen
