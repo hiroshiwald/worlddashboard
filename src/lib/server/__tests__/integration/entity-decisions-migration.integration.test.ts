@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { Pool } from "pg";
-import { makePgSql, freshSchema, applyMigrations } from "../helpers/pg-sql";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { makePgSql, freshSchema, applyMigrations, splitStatements, MIGRATIONS_DIR } from "../helpers/pg-sql";
 import type { Sql } from "../../db";
 
 // Migration 013 (docs/entities-spec.md section 2): levels from the old
@@ -20,6 +22,10 @@ async function insertEntity(name: string, cols: { status?: string; followed?: bo
     INSERT INTO entities (canonical_name, type, status, followed, aliases, wiki_title)
     VALUES (${name}, 'other', ${cols.status ?? "tracked"}, ${cols.followed ?? false}, ${cols.aliases ?? []}::text[], ${cols.wikiTitle ?? null})
   `;
+}
+
+async function statements013(): Promise<string[]> {
+  return splitStatements(await readFile(path.join(MIGRATIONS_DIR, "013_entity_decisions.sql"), "utf8"));
 }
 
 async function entity(name: string) {
@@ -77,6 +83,64 @@ describe.skipIf(!TEST_DATABASE_URL)("migration 013 entity decisions (real Postgr
     const belgium = await entity("Belgium");
     expect(belgium.aliases).toEqual(["Kingdom of Belgium"]);
     expect(belgium.not_aliases).toEqual(["Brussels"]);
+  });
+
+  it("keeps levels and merges on a second run and adds no not_alias twice after an Undo of a No", async () => {
+    await insertEntity("Palestine", { aliases: ["Gaza", "State of Palestine", "Hamas"] });
+    await insertEntity("Watched", { followed: true });
+    await insertEntity("Member", {});
+    await applyMigrations(pool!, only013);
+    await sql!`UPDATE entities SET attention = 'priority' WHERE canonical_name = 'Watched'`;
+    await sql!`
+      UPDATE entities SET status = 'dismissed', merged_into = (SELECT id FROM entities WHERE canonical_name = 'Watched')
+      WHERE canonical_name = 'Member'
+    `;
+    // The Undo of a No takes the other name out of not_aliases.
+    await sql!`UPDATE entities SET not_aliases = ARRAY['Gaza', 'West Bank'] WHERE canonical_name = 'Palestine'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect((await entity("Watched")).attention).toBe("priority");
+    expect((await entity("Member")).attention).toBeNull();
+    expect((await entity("Palestine")).not_aliases).toEqual(["Gaza", "West Bank", "Hamas"]);
+  });
+
+  it("completes on a second run a first run whose level updates failed", async () => {
+    await insertEntity("Followed", { followed: true });
+    await insertEntity("Both", { status: "dismissed", followed: true });
+    await applyMigrations(pool!, only013);
+    await sql!`ALTER TABLE entities DROP COLUMN attention`;
+    await sql!`UPDATE entities SET followed = true WHERE canonical_name = 'Both'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect((await entity("Followed")).attention).toBe("watch");
+    expect((await entity("Both")).attention).toBe("ignore");
+    const [both] = await sql!`SELECT followed FROM entities WHERE canonical_name = 'Both'`;
+    expect(both.followed).toBe(false);
+  });
+
+  it("gives ignore to a dismissed and followed name when a half run skipped the ignore update", async () => {
+    await insertEntity("Both", { status: "dismissed", followed: true });
+    const statements = await statements013();
+    for (const statement of statements.filter((s) => !s.startsWith("UPDATE entities SET attention = 'ignore'"))) {
+      await pool!.query(statement);
+    }
+    expect((await entity("Both")).attention).toBeNull();
+
+    await applyMigrations(pool!, only013);
+
+    expect((await entity("Both")).attention).toBe("ignore");
+  });
+
+  it("moves an alias that came back to Fed without a second copy in not_aliases", async () => {
+    await insertEntity("Fed", { aliases: ["ECB"], wikiTitle: "Russia" });
+    await applyMigrations(pool!, only013);
+    await sql!`UPDATE entities SET aliases = ARRAY['ecb'], wiki_title = 'Russia' WHERE canonical_name = 'Fed'`;
+
+    await applyMigrations(pool!, only013);
+
+    expect(await entity("Fed")).toMatchObject({ aliases: [], not_aliases: ["ECB"], wiki_title: null });
   });
 
   it("accepts the event type and cascades candidate_articles and merged_links deletes", async () => {

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Sql, SqlRow } from "../../db";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = path.join(__dirname, "..", "..", "..", "..", "..", "migrations");
+export const MIGRATIONS_DIR = path.join(__dirname, "..", "..", "..", "..", "..", "migrations");
 
 /** Adapts a node-postgres Pool to the tagged-template Sql contract: builds
  * $1..$n positional text from the template's string parts and hands the
@@ -20,7 +20,7 @@ export function makePgSql(pool: Pool): Sql {
   };
 }
 
-function splitStatements(sqlText: string): string[] {
+export function splitStatements(sqlText: string): string[] {
   const withoutComments = sqlText
     .split("\n")
     .filter((line) => !line.trim().startsWith("--"))
