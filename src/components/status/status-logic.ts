@@ -61,6 +61,24 @@ export function nextSort(current: Sort, key: SortKey): Sort {
   return { key, desc: key !== "name" && key !== "state" };
 }
 
+/** Pure. The age of `iso` at the server time `now`: "just now", "14 min ago",
+ * "3 h ago" or "5 d ago". Both times come from the server, so the visitor's
+ * clock cannot change the text. */
+export function ageLabel(iso: string, now: string): string {
+  const mins = Math.floor((Date.parse(now) - Date.parse(iso)) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.floor(hours / 24)} d ago`;
+}
+
+export function emptyMessage(query: string): string {
+  const q = query.trim();
+  if (q === "") return "No feeds match this filter.";
+  return `No feeds match \u201C${q}\u201D.`;
+}
+
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }

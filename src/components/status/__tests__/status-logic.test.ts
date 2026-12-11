@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { FeedStatus } from "@/lib/server/feed-status";
-import { countByState, dayMark, dayTitle, isQuiet, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
+import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, isQuiet, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
 
 function feed(over: Partial<FeedStatus>): FeedStatus {
   return {
@@ -55,6 +55,21 @@ describe("reasonLine", () => {
     expect(reasonLine(feed({ state: "failing", lastError: "Request timed out" }))).toBe("Last fetch failed: Request timed out");
     expect(reasonLine(feed({ state: "ok" }))).toBeNull();
     expect(reasonLine(feed({ state: "unchecked" }))).toBeNull();
+  });
+});
+
+describe("ageLabel and emptyMessage", () => {
+  const now = "2026-12-11T12:00:00Z";
+  it("measures age from the server time", () => {
+    expect(ageLabel("2026-12-11T11:59:30Z", now)).toBe("just now");
+    expect(ageLabel("2026-12-11T12:00:30Z", now)).toBe("just now");
+    expect(ageLabel("2026-12-11T11:46:00Z", now)).toBe("14 min ago");
+    expect(ageLabel("2026-12-11T09:00:00Z", now)).toBe("3 h ago");
+    expect(ageLabel("2026-12-06T11:00:00Z", now)).toBe("5 d ago");
+  });
+  it("names the search text when there is one", () => {
+    expect(emptyMessage("  ")).toBe("No feeds match this filter.");
+    expect(emptyMessage(" reuters ")).toBe("No feeds match \u201Creuters\u201D.");
   });
 });
 

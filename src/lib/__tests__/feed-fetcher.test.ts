@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchAllFeeds, type CacheEntry } from "../feed-fetcher";
+import { fetchAllFeeds, newestItemTime, type CacheEntry } from "../feed-fetcher";
 import type { SourceMeta } from "../types";
 
 const source: SourceMeta = { name: "A", category: "News", tier: "1", url: "https://a.example/rss", type: "RSS" };
@@ -16,6 +16,17 @@ afterEach(() => {
   delete process.env.RELAY_URL;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("newestItemTime", () => {
+  it("reads item and entry dates and ignores the channel date", () => {
+    const xml = `<rss><channel><pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>
+      <item><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item>
+      <item><dc:date>2026-12-03T10:00:00Z</dc:date></item><item><pubDate>no date</pubDate></item></channel></rss>`;
+    expect(newestItemTime(xml)).toBe(Date.parse("2026-12-03T10:00:00Z"));
+    expect(newestItemTime("<feed><entry><updated>2026-11-30T00:00:00Z</updated></entry></feed>")).toBe(Date.parse("2026-11-30T00:00:00Z"));
+    expect(newestItemTime("<html>Moved</html>")).toBeNull();
+  });
 });
 
 describe("fetchAllFeeds diagnostics", () => {
@@ -37,7 +48,29 @@ describe("fetchAllFeeds diagnostics", () => {
   it("names an answer that holds no feed items", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Moved</html>", { status: 200 })));
     const result = await fetchAllFeeds([source], new Map());
-    expect(result.feedDiagnostics[0]).toMatchObject({ phase: "failed", error: "The answer holds no feed items" });
+    expect(result.feedDiagnostics[0]).toMatchObject({ phase: "failed", error: "The answer holds no usable feed items" });
+  });
+
+  it("does not call a feed quiet when its item dates do not parse", async () => {
+    const german = '<item><title>Gipfel beginnt</title><link>https://a.example/g</link><pubDate>Fr, 11 Dez 2026 10:00:00 +0100</pubDate></item>';
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rss(german)));
+    const result = await fetchAllFeeds([source], new Map());
+    expect(result.feedDiagnostics[0]).toMatchObject({ phase: "failed", error: "The answer holds no usable feed items" });
+    expect(result.feedDiagnostics[0].errorType).toBeUndefined();
+  });
+
+  it("does not call a feed quiet when its recent items were all dropped", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(rss(item(""))));
+    const result = await fetchAllFeeds([source], new Map());
+    expect(result.feedDiagnostics[0].errorType).toBeUndefined();
+  });
+
+  it("marks a quiet feed that only the relay could reach as quiet", async () => {
+    process.env.RELAY_URL = "https://relay.example";
+    const old = rss(item("Summit communique published", new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("blocked", { status: 403 })).mockResolvedValueOnce(old));
+    const result = await fetchAllFeeds([source], new Map());
+    expect(result.feedDiagnostics[0]).toMatchObject({ phase: "failed", errorType: "no_recent_items" });
   });
 
   it("marks a valid feed with only old items as quiet, also when the relay then fails", async () => {

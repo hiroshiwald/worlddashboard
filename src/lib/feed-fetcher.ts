@@ -177,6 +177,42 @@ export function parseFeedXml(xml: string, source: SourceMeta): FeedItem[] {
   return parseRssItems(xml, source);
 }
 
+// ─── Quiet feeds ───
+const WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // the window the parsers keep
+
+function itemTime(block: string): number | null {
+  const raw =
+    extractTag(block, "pubDate") || extractTag(block, "dc:date") ||
+    extractTag(block, "updated") || extractTag(block, "published");
+  if (!raw) return null;
+  const t = new Date(raw).getTime();
+  if (Number.isNaN(t)) return null;
+  return t;
+}
+
+/** Pure. The newest parseable date of an item or entry, or null when none has
+ * one. A channel-level pubDate does not count. */
+export function newestItemTime(xml: string): number | null {
+  const blockRegex = /<(item|entry)[\s>]([\s\S]*?)<\/\1>/gi;
+  let newest: number | null = null;
+  let match;
+  while ((match = blockRegex.exec(xml)) !== null) {
+    const t = itemTime(match[2]);
+    if (t === null) continue;
+    if (newest === null || t > newest) newest = t;
+  }
+  return newest;
+}
+
+// The outcome of a feed answer that gave no items: quiet when even its newest
+// item is older than the window. Null when the items did not parse, or when
+// recent items were all dropped (ads, no title): those answers are failures.
+function quietOutcome(xml: string): PhaseOutcome | null {
+  const newest = newestItemTime(xml);
+  if (newest === null || newest >= Date.now() - WINDOW_MS) return null;
+  return { ok: false, error: "No items from the last 7 days", errorType: "no_recent_items" };
+}
+
 // ─── Fetch with relay fallback + caching ───
 
 const FETCH_HEADERS: Record<string, string> = {
@@ -298,12 +334,10 @@ async function fetchDirect(source: SourceMeta): Promise<PhaseOutcome> {
         const text = await res.text();
         const items = parseFeedXml(text, source);
         if (items.length > 0) return { ok: true, items };
-        if (/<(item|entry)[\s>]/i.test(text)) {
-          error = "No items from the last 7 days";
-          errorType = "no_recent_items";
-        } else {
-          error = "The answer holds no feed items";
-        }
+        const quiet = quietOutcome(text);
+        if (quiet !== null) return quiet;
+        error = "The answer holds no usable feed items";
+        errorType = undefined;
         break; // 200 OK but no items — don't retry
       }
       const classified = classifyError(null, res);
@@ -351,6 +385,8 @@ async function fetchViaRelay(
       if (text.includes("<rss") || text.includes("<feed") || text.includes("<channel")) {
         const items = parseFeedXml(text, source);
         if (items.length > 0) return { ok: true, items };
+        const quiet = quietOutcome(text);
+        if (quiet !== null) return quiet;
       }
       return { ok: false };
     }
@@ -376,6 +412,8 @@ async function fetchFromAltUrl(source: SourceMeta): Promise<PhaseOutcome> {
       const text = await res.text();
       const items = parseFeedXml(text, source);
       if (items.length > 0) return { ok: true, items };
+      const quiet = quietOutcome(text);
+      if (quiet !== null) return quiet;
       return { ok: false };
     }
     const classified = classifyError(null, res);

@@ -15,5 +15,6 @@ CREATE TABLE IF NOT EXISTS feed_checks_daily (
 -- The first time a visitor opened the article from the dashboard.
 ALTER TABLE articles ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
 
--- POST /api/read finds the article by its link.
-CREATE INDEX IF NOT EXISTS articles_link_idx ON articles (link);
+-- POST /api/read finds the article by its link. A hash index holds a hash of
+-- each link, so a long link cannot exceed the btree row size and fail ingest.
+CREATE INDEX IF NOT EXISTS articles_link_hash_idx ON articles USING hash (link);

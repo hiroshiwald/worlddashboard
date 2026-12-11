@@ -102,6 +102,7 @@ export function parseReadLink(body: unknown): string | null {
   if (typeof body !== "object" || body === null) return null;
   const link = (body as { link?: unknown }).link;
   if (typeof link !== "string" || link.length > MAX_LINK_LENGTH) return null;
+  if (link.includes("\u0000")) return null; // PostgreSQL text cannot hold NUL
   if (!/^https?:\/\//i.test(link)) return null;
   return link;
 }
@@ -182,6 +183,12 @@ function addArticleRows(tallies: Map<string, Tally>, rows: SqlRow[]): void {
   }
 }
 
+function isNewer(candidate: number | null, current: number | null): boolean {
+  if (current === null) return true;
+  if (candidate === null) return false;
+  return candidate > current;
+}
+
 function addCheckRows(tallies: Map<string, Tally>, rows: SqlRow[]): void {
   for (const row of rows) {
     const t = tallies.get(String(row.source_name));
@@ -190,8 +197,7 @@ function addCheckRows(tallies: Map<string, Tally>, rows: SqlRow[]): void {
     t.checks.set(String(row.day), { checks: Number(row.checks), failures: Number(row.failures) });
     t.lastChecked = later(t.lastChecked, checkedAt);
     t.lastOk = later(t.lastOk, toMs(row.last_ok_at));
-    const newer = t.lastErrorAt === null || (checkedAt !== null && checkedAt > t.lastErrorAt);
-    if (row.last_error !== null && newer) {
+    if (row.last_error !== null && isNewer(checkedAt, t.lastErrorAt)) {
       t.lastError = String(row.last_error);
       t.lastErrorAt = checkedAt;
     }

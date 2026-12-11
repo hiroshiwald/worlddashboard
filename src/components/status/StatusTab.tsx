@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from "react";
 import type { FeedDay, FeedState, FeedStatus, FeedStatusReport } from "@/lib/server/feed-status";
-import { timeAgo } from "@/lib/date-utils";
 import { useFeedStatus } from "@/hooks/useFeedStatus";
 import {
-  STALE_RUN_MS, STATE_LABEL, STATE_ORDER, countByState, dayMark, dayTitle, isQuiet, nextSort, readPercent,
+  STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, isQuiet, nextSort, readPercent,
   reasonLine, visibleFeeds, type Sort, type SortKey, type StateFilter,
 } from "./status-logic";
 
@@ -39,7 +38,7 @@ function RunLine({ report, dark }: { report: FeedStatusReport; dark: boolean }) 
   const read = report.feeds.reduce((sum, f) => sum + f.read30d, 0);
   return (
     <p className={`text-sm ${age > STALE_RUN_MS ? warn : muted(dark)}`}>
-      Last collection run {timeAgo(report.lastRunAt)} ago.
+      Last collection run {ageLabel(report.lastRunAt, report.now)}.
       {age > STALE_RUN_MS && " No run since then: statuses are as of that run."}
       {` ${report.feeds.length} feeds. ${in7d.toLocaleString("en-US")} new articles in 7 days. ${read.toLocaleString("en-US")} read in 30 days.`}
     </p>
@@ -120,7 +119,7 @@ function FeedRowView({ feed, now, dark }: { feed: FeedStatus; now: string; dark:
       </td>
       <StateCell feed={feed} dark={dark} />
       <td className={`px-3 py-2 align-top whitespace-nowrap ${arrivalTone}`}>
-        {feed.lastArrivalAt === null ? "None in 30 days" : `${timeAgo(feed.lastArrivalAt)} ago`}
+        {feed.lastArrivalAt === null ? "None in 30 days" : ageLabel(feed.lastArrivalAt, now)}
       </td>
       <td className="px-3 py-2 align-top"><DayBars days={feed.days} dark={dark} /></td>
       <td className={num}>{feed.in7d}</td>
@@ -197,7 +196,7 @@ export default function StatusTab({ dark, searchQuery }: StatusTabProps) {
           <thead><HeaderRow sort={sort} onSort={(k) => setSort(nextSort(sort, k))} dark={dark} /></thead>
           <tbody>{shown.map((f) => <FeedRowView key={f.name} feed={f} now={load.report.now} dark={dark} />)}</tbody>
         </table>
-        {shown.length === 0 && <Message dark={dark}>No feeds match{searchQuery.trim() === "" ? " this filter" : ` “${searchQuery.trim()}”`}.</Message>}
+        {shown.length === 0 && <Message dark={dark}>{emptyMessage(searchQuery)}</Message>}
       </div>
     </div>
   );

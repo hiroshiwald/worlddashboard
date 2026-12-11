@@ -82,6 +82,12 @@ describe.skipIf(!TEST_DATABASE_URL)("feed status (real Postgres)", () => {
     expect(b).toMatchObject({ state: "broken", in30d: 0, lastOkAt: null, lastError: "HTTP 404" });
   });
 
+  it("stores and marks an article with a link longer than a btree index row allows", async () => {
+    const link = `https://a.example/${"x".repeat(3200)}`;
+    await addArticle("a", link, "2026-12-11T09:00:00Z");
+    expect(await markRead(sql!, link, new Date("2026-12-11T11:00:00Z"))).toBe(1);
+  });
+
   it("migration 014 runs again without error", async () => {
     const text = await readFile(path.join(MIGRATIONS_DIR, "014_feed_status.sql"), "utf8");
     for (const statement of splitStatements(text)) await pool!.query(statement);

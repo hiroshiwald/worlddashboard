@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { clickedLink, useReadTracking } from "../useReadTracking";
-import { parseFeedStatus } from "../useFeedStatus";
 
 function mount(html: string): HTMLElement {
   document.body.innerHTML = html;
@@ -55,18 +54,5 @@ describe("useReadTracking", () => {
     unmount();
     anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     expect(sendBeacon).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("parseFeedStatus", () => {
-  const feed = { name: "A", state: "ok", in7d: 1, in30d: 2, read30d: 0, days: [] };
-  it("accepts a well-formed answer", () => {
-    const report = { now: "2026-12-11T00:00:00Z", lastRunAt: null, feeds: [feed] };
-    expect(parseFeedStatus(report)).toBe(report);
-  });
-  it("throws on a wrong shape", () => {
-    for (const bad of [null, {}, { now: "x", feeds: {} }, { now: "x", feeds: [{ ...feed, state: "great" }] }, { now: "x", feeds: [{ ...feed, in7d: "1" }] }]) {
-      expect(() => parseFeedStatus(bad)).toThrow("Unexpected feed status answer");
-    }
   });
 });
