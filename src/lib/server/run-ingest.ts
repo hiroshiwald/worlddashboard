@@ -10,6 +10,7 @@ import { persistSignals } from "@/lib/server/signal-store";
 import { runFameSweep, runCandidateFameSweep, FameSweepStats, SWEEP_WALL_CLOCK_BUDGET_MS } from "@/lib/server/fame-sweep";
 import { wakeSnoozed } from "@/lib/server/names";
 import { recordFeedChecks } from "@/lib/server/feed-status";
+import { applyFeedRepairs, loadFeedRepairs } from "@/lib/server/feed-repair";
 import type { FeedDiagnostic } from "@/lib/types";
 
 const ingestCache = new Map<string, CacheEntry>();
@@ -22,6 +23,7 @@ export function loadSources(): SourceMeta[] {
     url: s.url,
     type: s.type,
     altUrl: (s as Record<string, unknown>).altUrl as string | undefined,
+    site: (s as Record<string, unknown>).site as string | undefined,
   }));
 }
 
@@ -81,11 +83,23 @@ async function runCandidateFameStage(sql: Sql, entitySweep: FameSweepStats | nul
   }
 }
 
+// Non-fatal: without the admin's feed decisions (Status tab) the run still
+// collects, from the addresses in sources-data.json.
+async function loadIngestSources(sql: Sql): Promise<SourceMeta[]> {
+  const sources = loadSources();
+  try {
+    return applyFeedRepairs(sources, await loadFeedRepairs(sql));
+  } catch (err) {
+    console.error('[ingest] stage "load-feed-repairs" failed (non-fatal, continuing)', err);
+    return sources;
+  }
+}
+
 // Non-fatal like the fame sweep: the Status tab is a view of ingest, so a
 // failed write of fetch results must not stop the collection itself.
-async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[]): Promise<number | null> {
+async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[], checkedAt: Date): Promise<number | null> {
   try {
-    return await recordFeedChecks(sql, diagnostics, new Date());
+    return await recordFeedChecks(sql, diagnostics, checkedAt);
   } catch (err) {
     console.error('[ingest] stage "record-feed-checks" failed (non-fatal, continuing)', err);
     return null;
@@ -116,14 +130,18 @@ export async function runIngest(): Promise<IngestResult> {
       return { status: 200, body: { paused: true, since: settings.activity_paused_since } };
     }
 
+    const sql = getSql();
+    // The checks carry the time the run read the admin's decisions, so an
+    // approval made while the run fetches still counts as not yet checked.
+    const checkedAt = new Date();
+    const sources = await loadIngestSources(sql);
     const { items, feedsAttempted, feedsSucceeded, feedDiagnostics } = await runStage("fetch-feeds", () =>
-      fetchAllFeeds(loadSources(), ingestCache),
+      fetchAllFeeds(sources, ingestCache),
     );
     counts.feedsSucceeded = feedsSucceeded;
     counts.feedsAttempted = feedsAttempted;
 
-    const sql = getSql();
-    counts.feedChecks = await recordFeedChecksStage(sql, feedDiagnostics);
+    counts.feedChecks = await recordFeedChecksStage(sql, feedDiagnostics, checkedAt);
     const { inserted, duplicates } = await runStage("persist-articles", () => persistArticles(sql, items));
     counts.inserted = inserted;
     counts.duplicates = duplicates;

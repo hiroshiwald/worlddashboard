@@ -68,13 +68,15 @@ interface TabContentProps {
   filteredItems: FeedItem[];
   dark: boolean;
   searchQuery: string;
+  /** Changes after each article fetch; the Status tab reloads on a change. */
+  dataVersion: string | null;
   onEntityClick: (name: string) => void;
   onEntitySelect: (id: number) => void;
   mapFocus: MapFocus;
   onOpenMap: (focus: MapFocus) => void;
 }
 
-export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, onEntityClick, onEntitySelect, mapFocus, onOpenMap }: TabContentProps) {
+export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, dataVersion, onEntityClick, onEntitySelect, mapFocus, onOpenMap }: TabContentProps) {
   if (activeTab === "feeds") return null;
   // Brief, Developments, and Entities are DB-backed, independent of the
   // live feed items array, so they aren't gated behind items.length like
@@ -86,7 +88,7 @@ export default function TabContent({ activeTab, items, filteredItems, dark, sear
   }
   if (activeTab === "newsfeed") return <NewsfeedTab dark={dark} searchQuery={searchQuery} onOpenMap={onOpenMap} />;
   if (activeTab === "entitymap") return <EntityMapTab dark={dark} focus={mapFocus} />;
-  if (activeTab === "status") return <StatusTab dark={dark} searchQuery={searchQuery} />;
+  if (activeTab === "status") return <StatusTab dark={dark} searchQuery={searchQuery} dataVersion={dataVersion} />;
   if (items.length === 0) return null;
 
   switch (activeTab) {

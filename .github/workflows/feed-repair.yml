@@ -1,0 +1,17 @@
+name: Daily feed repair search
+
+# Searches new addresses for feeds that are broken or gave no new article
+# for 7 days. It only stores offers: the admin approves each one on the
+# Status tab.
+on:
+  schedule:
+    - cron: "51 4 * * *"
+  workflow_dispatch:
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the search endpoint
+        run: |
+          curl -fsS -X POST -H "x-ingest-key: ${{ secrets.INGEST_SECRET }}" \
+            https://worlddashboard.vercel.app/api/feed-repair/cron
