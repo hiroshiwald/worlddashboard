@@ -63,20 +63,32 @@ beforeEach(() => {
 });
 
 describe("runIngest: load-feed-repairs stage", () => {
-  const REPAIR = { hold: null, searchedAt: null, searchNote: null, decidedAt: "2026-12-12T00:00:00.000Z" };
+  const REPAIR = { hold: null, searchedAt: null, searchNote: null, approvedAt: "2026-12-12T00:00:00.000Z" };
 
   it("fetches the address the admin approved and skips a feed turned off", async () => {
     const all = (await import("../run-ingest")).loadSources();
     const [first, second] = all;
     vi.mocked(loadFeedRepairs).mockResolvedValue(new Map([
-      [first.name, { ...REPAIR, url: "https://new.example/rss" }],
-      [second.name, { ...REPAIR, url: null, hold: "off" as const }],
+      [first.name, { ...REPAIR, url: "https://new.example/rss", replaces: first.url }],
+      [second.name, { ...REPAIR, url: null, replaces: null, hold: "off" as const }],
     ]));
     await runIngest();
     const fetched = vi.mocked(fetchAllFeeds).mock.lastCall![0];
     expect(fetched).toHaveLength(all.length - 1);
     expect(fetched[0]).toMatchObject({ name: first.name, url: "https://new.example/rss" });
     expect(fetched.some((s) => s.name === second.name)).toBe(false);
+  });
+
+  it("stamps the checks with the time the run read the decisions, not the time the fetch ended", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-12T10:00:00Z"));
+    vi.mocked(fetchAllFeeds).mockImplementation(async () => {
+      vi.setSystemTime(new Date("2026-12-12T10:00:25Z")); // the fetch takes 25 s
+      return { items: [], feedsAttempted: 0, feedsSucceeded: 0, relayConfigured: false, feedDiagnostics: [] };
+    });
+    await runIngest();
+    vi.useRealTimers();
+    expect(vi.mocked(recordFeedChecks).mock.lastCall![2]).toEqual(new Date("2026-12-12T10:00:00Z"));
   });
 
   it("a failure logs loudly and fetches the addresses in sources-data.json", async () => {

@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { FeedStatus } from "@/lib/server/feed-status";
-import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent, reasonLine, searchLine, showsRepair, visibleFeeds, waitsForApprovedAddress } from "../status-logic";
+import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent, needsNewAddress, reasonLine, searchLine, showsRepair, visibleFeeds, waitsForApprovedAddress } from "../status-logic";
 
 function feed(over: Partial<FeedStatus>): FeedStatus {
   return {
     name: "Feed", category: "News", url: "https://f.example/rss", state: "ok",
     in7d: 0, in30d: 0, read30d: 0, lastArrivalAt: null, lastCheckedAt: null, lastOkAt: null, lastError: null, days: [],
-    hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
+    hold: null, replaced: false, approvedAt: null, searchedAt: null, searchNote: null, candidate: null,
     ...over,
   };
 }
@@ -113,16 +113,24 @@ describe("dayMark and dayTitle", () => {
 
 describe("repair helpers", () => {
   it("waits for an approved address until a check runs after the approval", () => {
-    const approved = { replaced: true, decidedAt: "2026-12-12T07:30:00.000Z" };
+    const approved = { replaced: true, approvedAt: "2026-12-12T07:30:00.000Z" };
     expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: "2026-12-12T07:00:00.000Z" }))).toBe(true);
     expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: null }))).toBe(true);
     expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: "2026-12-12T08:00:00.000Z" }))).toBe(false);
-    expect(waitsForApprovedAddress(feed({ replaced: false, decidedAt: "2026-12-12T07:30:00.000Z" }))).toBe(false);
+    expect(waitsForApprovedAddress(feed({ replaced: false, approvedAt: "2026-12-12T07:30:00.000Z" }))).toBe(false);
   });
   it("shows repair actions for broken, silent, kept and turned-off feeds", () => {
     expect(["broken", "silent", "failing", "ok"].map((state) => showsRepair(feed({ state: state as FeedStatus["state"] })))).toEqual([true, true, false, false]);
     expect(showsRepair(feed({ state: "ok", hold: "kept" }))).toBe(true);
     expect(showsRepair(feed({ state: "off", hold: "off" }))).toBe(true);
+    expect(showsRepair(feed({ state: "ok", replaced: true, approvedAt: "2026-12-01T00:00:00.000Z" }))).toBe(true);
+  });
+  it("needs a new address when broken or silent, not held, and not waiting for an approved address's check", () => {
+    expect(needsNewAddress(feed({ state: "broken", lastCheckedAt: "2026-12-12T08:00:00.000Z" }))).toBe(true);
+    expect(needsNewAddress(feed({ state: "silent", lastCheckedAt: "2026-12-12T08:00:00.000Z" }))).toBe(true);
+    expect(needsNewAddress(feed({ state: "failing" }))).toBe(false);
+    expect(needsNewAddress(feed({ state: "silent", hold: "kept" }))).toBe(false);
+    expect(needsNewAddress(feed({ state: "silent", replaced: true, approvedAt: "2026-12-12T09:00:00.000Z", lastCheckedAt: "2026-12-12T08:00:00.000Z" }))).toBe(false);
   });
   it("says when the last search ran and what it found", () => {
     const now = "2026-12-12T12:00:00.000Z";

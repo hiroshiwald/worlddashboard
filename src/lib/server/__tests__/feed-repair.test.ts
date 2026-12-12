@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyFeedRepairs, rankCandidates, type FeedCandidate, type FeedRepair } from "../feed-repair";
+import { applyFeedRepairs, approvedUrl, rankCandidates, type FeedCandidate, type FeedRepair } from "../feed-repair";
 import type { SourceMeta } from "../../types";
 
 function source(name: string, over: Partial<SourceMeta> = {}): SourceMeta {
@@ -7,7 +7,7 @@ function source(name: string, over: Partial<SourceMeta> = {}): SourceMeta {
 }
 
 function repair(over: Partial<FeedRepair>): FeedRepair {
-  return { url: null, hold: null, searchedAt: null, searchNote: null, decidedAt: null, ...over };
+  return { url: null, replaces: null, approvedAt: null, hold: null, searchedAt: null, searchNote: null, ...over };
 }
 
 describe("applyFeedRepairs", () => {
@@ -19,8 +19,8 @@ describe("applyFeedRepairs", () => {
       source("d"),
     ];
     const repairs = new Map([
-      ["a", repair({ url: "https://a.example/new" })],
-      ["b", repair({ hold: "off", url: "https://b.example/new" })],
+      ["a", repair({ url: "https://a.example/new", replaces: "https://a.example/rss" })],
+      ["b", repair({ hold: "off", url: "https://b.example/new", replaces: "https://b.example/rss" })],
       ["c", repair({ hold: "kept" })],
     ]);
     expect(applyFeedRepairs(sources, repairs)).toEqual([
@@ -28,6 +28,20 @@ describe("applyFeedRepairs", () => {
       sources[2],
       sources[3],
     ]);
+  });
+});
+
+describe("approvedUrl", () => {
+  it("applies an approval only while sources-data.json still holds the address it replaced", () => {
+    const approved = repair({ url: "https://a.example/new", replaces: "https://a.example/rss" });
+    expect(approvedUrl(approved, "https://a.example/rss")).toBe("https://a.example/new");
+    expect(approvedUrl(approved, "https://a.example/fixed-in-the-file")).toBeNull();
+    expect(approvedUrl(repair({ hold: "kept" }), "https://a.example/rss")).toBeNull();
+    expect(approvedUrl(undefined, "https://a.example/rss")).toBeNull();
+  });
+  it("lets a file change win over the approval in ingest", () => {
+    const repairs = new Map([["a", repair({ url: "https://a.example/new", replaces: "https://a.example/old" })]]);
+    expect(applyFeedRepairs([source("a")], repairs)).toEqual([source("a")]);
   });
 });
 

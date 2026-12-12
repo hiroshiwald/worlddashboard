@@ -5,8 +5,8 @@ import type { FeedCandidate } from "@/lib/server/feed-repair";
 import type { RepairNotice, RepairRequest } from "@/hooks/useFeedRepair";
 import { METHOD_LABEL, ageLabel, searchLine, waitsForApprovedAddress } from "./status-logic";
 
-// The admin's repair line under a broken, silent, kept or turned-off feed.
-// A new address is used only after the admin approves it.
+// The admin's repair line under a broken, silent, kept, turned-off or
+// replaced feed. A new address is used only after the admin approves it.
 
 export interface RepairRowProps {
   feed: FeedStatus;
@@ -24,11 +24,13 @@ interface ActionButton {
   primary?: boolean;
 }
 
-function Offer({ candidate: c, now }: { candidate: FeedCandidate; now: string }) {
+function Offer({ candidate: c, searchedAt, now }: { candidate: FeedCandidate; searchedAt: string | null; now: string }) {
+  let found = "Found a working address:";
+  if (searchedAt !== null) found = `Found a working address ${ageLabel(searchedAt, now)}:`;
   return (
     <>
       <p>
-        Found a working address:{" "}
+        {found}{" "}
         <a href={c.url} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline">{c.url}</a>
       </p>
       <p>
@@ -43,15 +45,26 @@ function Summary({ feed, now }: { feed: FeedStatus; now: string }) {
   if (feed.state === "off") return <p>Turned off. The collection does not fetch this feed.</p>;
   if (feed.hold === "kept") return <p>Kept as it is. The daily search skips this feed.</p>;
   if (waitsForApprovedAddress(feed)) return <p>New address approved: {feed.url}. The next collection run checks it.</p>;
-  if (feed.candidate !== null) return <Offer candidate={feed.candidate} now={now} />;
+  if (feed.candidate !== null) return <Offer candidate={feed.candidate} searchedAt={feed.searchedAt} now={now} />;
+  if (feed.state !== "broken" && feed.state !== "silent" && feed.approvedAt !== null) {
+    return <p>Uses the address approved {ageLabel(feed.approvedAt, now)}: {feed.url}</p>;
+  }
   return <p>{searchLine(feed, now)}</p>;
 }
 
-/** Pure. The buttons for the feed, in order. */
+/** Pure. The buttons for the feed, in order. A feed on an approved address
+ * can always go back to its address in sources-data.json. */
 export function repairActions(feed: FeedStatus): ActionButton[] {
+  const actions = holdActions(feed);
+  if (feed.replaced) actions.push({ label: "Use the original address", req: { action: "restore", source: feed.name } });
+  return actions;
+}
+
+function holdActions(feed: FeedStatus): ActionButton[] {
   const source = feed.name;
   if (feed.state === "off") return [{ label: "Turn on", req: { action: "resume", source } }];
   if (feed.hold === "kept") return [{ label: "Undo keep", req: { action: "resume", source } }];
+  if (feed.state !== "broken" && feed.state !== "silent") return [];
   const holds: ActionButton[] = [
     { label: "Keep as it is", req: { action: "keep", source } },
     { label: "Turn off", req: { action: "off", source } },

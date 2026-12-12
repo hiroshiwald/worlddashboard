@@ -7,7 +7,7 @@ function feed(over: Partial<FeedStatus>): FeedStatus {
   return {
     name: "A", category: "News", url: "https://a.example/rss", state: "silent",
     in7d: 0, in30d: 0, read30d: 0, lastArrivalAt: null, lastCheckedAt: "2026-12-12T08:00:00.000Z", lastOkAt: null,
-    lastError: null, days: [], hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
+    lastError: null, days: [], hold: null, replaced: false, approvedAt: null, searchedAt: null, searchNote: null, candidate: null,
     ...over,
   };
 }
@@ -38,7 +38,14 @@ describe("repairActions", () => {
     expect(labels(feed({}))).toEqual(["Keep as it is", "Turn off"]);
   });
   it("hides approve while an approved address waits for its check", () => {
-    expect(labels(feed({ candidate, replaced: true, decidedAt: "2026-12-12T09:00:00.000Z" }))).toEqual(["Keep as it is", "Turn off"]);
+    expect(labels(feed({ candidate, replaced: true, approvedAt: "2026-12-12T09:00:00.000Z" })))
+      .toEqual(["Keep as it is", "Turn off", "Use the original address"]);
+  });
+  it("lets a feed on an approved address go back to the file's address", () => {
+    const replaced = { replaced: true, approvedAt: "2026-12-01T00:00:00.000Z" };
+    expect(repairActions(feed({ ...replaced, state: "ok" }))).toEqual([{ label: "Use the original address", req: { action: "restore", source: "A" } }]);
+    expect(labels(feed({ ...replaced, candidate }))).toEqual(["Use this address", "Not this one", "Keep as it is", "Turn off", "Use the original address"]);
+    expect(labels(feed({ state: "ok" }))).toEqual([]);
   });
   it("undoes a hold", () => {
     expect(repairActions(feed({ state: "quiet", hold: "kept" }))).toEqual([{ label: "Undo keep", req: { action: "resume", source: "A" } }]);

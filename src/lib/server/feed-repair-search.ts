@@ -1,5 +1,5 @@
-import { searchFeed, type SearchResult } from "@/lib/feed-discovery";
-import { waitsForApprovedAddress } from "@/components/status/status-logic";
+import { searchFeed, siteOf, type SearchResult } from "@/lib/feed-discovery";
+import { needsNewAddress } from "@/components/status/status-logic";
 import { isFetchableFeed } from "@/lib/feed-fetcher";
 import type { SourceMeta } from "@/lib/types";
 import type { Sql } from "./db";
@@ -29,11 +29,7 @@ export interface SearchRun {
 /** Pure. Broken or silent feeds that the admin did not keep or turn off,
  * never searched first, then the oldest search first. */
 export function searchQueue(feeds: FeedStatus[]): FeedStatus[] {
-  const due = feeds.filter((f) => {
-    if (f.state !== "broken" && f.state !== "silent") return false;
-    if (f.hold !== null) return false;
-    return !waitsForApprovedAddress(f);
-  });
+  const due = feeds.filter(needsNewAddress);
   return due.sort((a, b) => {
     const at = a.searchedAt ?? "";
     const bt = b.searchedAt ?? "";
@@ -52,6 +48,23 @@ async function searchOne(source: SourceMeta, exclude: Set<string>): Promise<Sear
   }
 }
 
+/** Pure. The feed as the search sees it: its current address, and the
+ * publisher's site from its sources-data.json entry, since an approved
+ * address may sit on another host (feeds.feedburner.com, for one). */
+function searchSource(file: SourceMeta, url: string): SourceMeta {
+  const site = siteOf(file);
+  if (site === null) return { ...file, url };
+  return { ...file, url, site };
+}
+
+/** Pure. The addresses the search must not offer for `feed`: its current
+ * address, other feeds' addresses (in the file and current), and the ones
+ * the admin rejected. Its own file address is allowed when it is replaced. */
+function excludedFor(feed: FeedStatus, files: SourceMeta[], current: FeedStatus[], rejected: Set<string> | undefined): Set<string> {
+  const others = files.filter((s) => s.name !== feed.name).map((s) => s.url);
+  return new Set([...others, ...current.map((f) => f.url), ...(rejected ?? [])]);
+}
+
 export interface SearchDeps {
   sources: SourceMeta[];
   /** Milliseconds now; the run stops starting feeds after `deadline`. */
@@ -67,14 +80,14 @@ export async function runRepairSearch(sql: Sql, deps: SearchDeps): Promise<Searc
   const queue = searchQueue(report.feeds);
   const { rejected } = await loadCandidates(sql);
   const byName = new Map(deps.sources.map((s) => [s.name, s]));
-  const taken = new Set([...deps.sources.map((s) => s.url), ...report.feeds.map((f) => f.url)]);
   const results: boolean[] = [];
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < queue.length && deps.clock() <= deps.deadline) {
       const feed = queue[next++];
-      const source = { ...byName.get(feed.name)!, url: feed.url };
-      const result = await searchOne(source, new Set([...taken, ...(rejected.get(feed.name) ?? [])]));
+      const source = searchSource(byName.get(feed.name)!, feed.url);
+      const exclude = excludedFor(feed, deps.sources, report.feeds, rejected.get(feed.name));
+      const result = await searchOne(source, exclude);
       await saveSearch(sql, feed.name, result.found, result.note, new Date(deps.clock()));
       results.push(result.found.length > 0);
     }

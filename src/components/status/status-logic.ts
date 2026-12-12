@@ -105,14 +105,23 @@ export function needsAction(state: FeedState): boolean {
 /** Pure. True while an address the admin approved waits for its first
  * check. The replacement search (feed-repair-search.ts) skips such a feed. */
 export function waitsForApprovedAddress(feed: FeedStatus): boolean {
-  if (!feed.replaced || feed.decidedAt === null) return false;
+  if (!feed.replaced || feed.approvedAt === null) return false;
   if (feed.lastCheckedAt === null) return true;
-  return feed.decidedAt > feed.lastCheckedAt;
+  return feed.approvedAt > feed.lastCheckedAt;
+}
+
+/** Pure. True for a broken or silent feed that the search looks at: not
+ * kept, not off, and not waiting for the check of an approved address. */
+export function needsNewAddress(feed: FeedStatus): boolean {
+  if (feed.state !== "broken" && feed.state !== "silent") return false;
+  if (feed.hold !== null) return false;
+  return !waitsForApprovedAddress(feed);
 }
 
 /** Pure. True when the admin sees repair actions under the feed's row. */
 export function showsRepair(feed: FeedStatus): boolean {
-  return feed.state === "broken" || feed.state === "silent" || feed.hold !== null;
+  if (feed.state === "broken" || feed.state === "silent") return true;
+  return feed.hold !== null || feed.replaced;
 }
 
 export const METHOD_LABEL: Record<CandidateMethod, string> = {

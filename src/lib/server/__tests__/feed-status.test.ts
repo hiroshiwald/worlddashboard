@@ -145,13 +145,14 @@ describe("buildFeedStatus", () => {
   it("carries the repair: the approved address, the hold, the search and the best offer", () => {
     const offer = { url: "https://bad.example/feed", method: "link" as const, itemsIn7d: 4, newestItemAt: "2026-12-11T10:00:00.000Z", titles: ["T"] };
     const repairs = new Map([
-      ["Good", { url: "https://good.example/new", hold: null, searchedAt: null, searchNote: null, decidedAt: "2026-12-10T00:00:00.000Z" }],
-      ["Bad", { url: null, hold: "kept" as const, searchedAt: "2026-12-11T05:00:00.000Z", searchNote: "Found 1.", decidedAt: null }],
+      ["Good", { url: "https://good.example/new", replaces: "https://good.example/rss", approvedAt: "2026-12-10T00:00:00.000Z", hold: null, searchedAt: null, searchNote: null }],
+      ["Bad", { url: null, replaces: null, approvedAt: null, hold: "kept" as const, searchedAt: "2026-12-11T05:00:00.000Z", searchNote: "Found 1." }],
+      ["New", { url: "https://n.example/x", replaces: "https://n.example/changed-since", approvedAt: "2026-12-10T00:00:00.000Z", hold: null, searchedAt: null, searchNote: null }],
     ]);
     const rows = { articles: articleRows, checks: checkRows, repairs, offered: new Map([["Bad", [offer]]]) };
     const [g, b, n] = buildFeedStatus(feeds, rows, now);
-    expect(g).toMatchObject({ url: "https://good.example/new", replaced: true, decidedAt: "2026-12-10T00:00:00.000Z", candidate: null, hold: null });
+    expect(g).toMatchObject({ url: "https://good.example/new", replaced: true, approvedAt: "2026-12-10T00:00:00.000Z", candidate: null, hold: null });
     expect(b).toMatchObject({ url: "https://bad.example/rss", replaced: false, hold: "kept", state: "broken", searchNote: "Found 1.", candidate: offer });
-    expect(n).toMatchObject({ replaced: false, hold: null, searchedAt: null, searchNote: null, candidate: null });
+    expect(n).toMatchObject({ replaced: false, approvedAt: null, hold: null, searchedAt: null, searchNote: null, candidate: null }); // the file changed: its address wins
   });
 });

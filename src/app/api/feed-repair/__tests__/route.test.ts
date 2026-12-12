@@ -6,6 +6,7 @@ import { isFetchableFeed } from "@/lib/feed-fetcher";
 const approveCandidate = vi.fn();
 const rejectCandidate = vi.fn();
 const setHold = vi.fn();
+const restoreAddress = vi.fn();
 const searchNow = vi.fn();
 
 vi.mock("@/lib/server/db", () => ({ getSql: () => ({}) }));
@@ -13,11 +14,14 @@ vi.mock("@/lib/server/feed-repair", () => ({
   approveCandidate: (...a: unknown[]) => approveCandidate(...a),
   rejectCandidate: (...a: unknown[]) => rejectCandidate(...a),
   setHold: (...a: unknown[]) => setHold(...a),
+  restoreAddress: (...a: unknown[]) => restoreAddress(...a),
 }));
 vi.mock("@/lib/server/feed-repair-search", () => ({ searchNow: (...a: unknown[]) => searchNow(...a) }));
 
 const { POST } = await import("../route");
-const FEED = loadSources().filter(isFetchableFeed)[0].name;
+const FILE = loadSources().filter(isFetchableFeed)[0];
+const FEED = FILE.name;
+const MOCKS = [approveCandidate, rejectCandidate, setHold, restoreAddress, searchNow];
 
 function post(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/feed-repair", { method: "POST", body: JSON.stringify(body) });
@@ -31,7 +35,7 @@ async function send(body: unknown): Promise<{ status: number; json: unknown }> {
 describe("/api/feed-repair", () => {
   beforeEach(() => {
     process.env.DATABASE_URL = "postgres://fake";
-    for (const fn of [approveCandidate, rejectCandidate, setHold, searchNow]) fn.mockReset();
+    for (const fn of MOCKS) fn.mockReset();
   });
   afterEach(() => {
     delete process.env.DATABASE_URL;
@@ -50,15 +54,23 @@ describe("/api/feed-repair", () => {
   it("approves and rejects an address on offer, and says when it is no longer on offer", async () => {
     approveCandidate.mockResolvedValue(true);
     expect((await send({ action: "approve", source: FEED, url: "https://x.example/feed" })).status).toBe(200);
-    expect(approveCandidate.mock.calls[0].slice(1, 3)).toEqual([FEED, "https://x.example/feed"]);
+    expect(approveCandidate.mock.calls[0].slice(1, 4)).toEqual([FEED, "https://x.example/feed", FILE.url]);
     rejectCandidate.mockResolvedValue(false);
     expect(await send({ action: "reject", source: FEED, url: "https://x.example/feed" }))
-      .toEqual({ status: 409, json: { error: "That address is no longer on offer." } });
+      .toEqual({ status: 409, json: { error: "That address is no longer on offer, or another feed uses it." } });
+  });
+
+  it("restores the file's address, and says when the feed uses it already", async () => {
+    restoreAddress.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await send({ action: "restore", source: FEED })).status).toBe(200);
+    expect(restoreAddress.mock.calls[0][1]).toBe(FEED);
+    expect(await send({ action: "restore", source: FEED }))
+      .toEqual({ status: 409, json: { error: "This feed uses its address in sources-data.json already." } });
   });
 
   it("keeps, turns off and resumes a feed", async () => {
     for (const action of ["keep", "off", "resume"]) expect((await send({ action, source: FEED })).status).toBe(200);
-    expect(setHold.mock.calls.map((c) => c.slice(1, 3))).toEqual([[FEED, "kept"], [FEED, "off"], [FEED, null]]);
+    expect(setHold.mock.calls.map((c) => c.slice(1))).toEqual([[FEED, "kept"], [FEED, "off"], [FEED, null]]);
   });
 
   it("refuses a bad body before it touches the database", async () => {
@@ -66,7 +78,7 @@ describe("/api/feed-repair", () => {
       { action: "keep" }, { action: "approve", source: FEED }, { action: "reject", source: FEED, url: 5 }];
     for (const body of bad) expect((await send(body)).status).toBe(400);
     expect((await POST(new NextRequest("http://localhost/api/feed-repair", { method: "POST", body: "{" }))).status).toBe(400);
-    for (const fn of [approveCandidate, rejectCandidate, setHold, searchNow]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of MOCKS) expect(fn).not.toHaveBeenCalled();
   });
 
   it("answers 503 without a database", async () => {

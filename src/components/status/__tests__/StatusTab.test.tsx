@@ -12,7 +12,7 @@ function feed(over: Partial<FeedStatus>): FeedStatus {
     name: "Feed", category: "News", url: "https://f.example/rss", state: "ok",
     in7d: 3, in30d: 9, read30d: 1, lastArrivalAt: "2026-12-11T11:00:00.000Z", lastCheckedAt: NOW, lastOkAt: NOW,
     lastError: null, days: [{ day: "2026-12-11", arrived: 3, checks: 2, failures: 0 }],
-    hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
+    hold: null, replaced: false, approvedAt: null, searchedAt: null, searchNote: null, candidate: null,
     ...over,
   };
 }
@@ -119,9 +119,11 @@ describe("StatusTab for the admin", () => {
     return report({
       feeds: [
         feed({ name: "Good Feed" }),
-        feed({ name: "Bad Feed", state: "broken", lastOkAt: null, lastError: "HTTP 404", candidate: offer }),
+        feed({ name: "Bad Feed", state: "broken", lastOkAt: null, lastError: "HTTP 404", candidate: offer, searchedAt: "2026-12-11T11:00:00.000Z" }),
         feed({ name: "Quiet Feed", state: "silent", lastArrivalAt: null, searchedAt: "2026-12-11T10:00:00.000Z", searchNote: "None of 8 addresses gave articles from the last 7 days." }),
         feed({ name: "Kept Feed", state: "quiet", hold: "kept" }),
+        feed({ name: "Moved Feed", url: "https://moved.example/feed", replaced: true, approvedAt: "2026-12-09T12:00:00.000Z" }),
+        feed({ name: "Waiting Feed", state: "silent", replaced: true, approvedAt: "2026-12-11T12:00:00.000Z", lastCheckedAt: "2026-12-11T11:50:00.000Z" }),
       ],
     });
   }
@@ -147,6 +149,10 @@ describe("StatusTab for the admin", () => {
     renderAdmin();
     await screen.findByText("Bad Feed");
     expect(screen.getByRole("link", { name: "https://bad.example/feed" })).toBeTruthy();
+    expect(screen.getByText(/^Found a working address 1 h ago:/)).toBeTruthy();
+    expect(screen.getByText("Uses the address approved 2 d ago: https://moved.example/feed")).toBeTruthy();
+    expect(screen.getByText(/^New address approved: .*The next collection run checks it\.$/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Use the original address" })).toHaveLength(2);
     expect(screen.getByText(/12 articles in 7 days, newest 3 h ago\. Found in a feed link on the publisher's home page\./)).toBeTruthy();
     expect(screen.getByText("Latest: \u201CTalks resume\u201D \u00B7 \u201CPort reopens\u201D")).toBeTruthy();
     expect(screen.getByText("Searched 2 h ago. None of 8 addresses gave articles from the last 7 days.")).toBeTruthy();
@@ -166,14 +172,34 @@ describe("StatusTab for the admin", () => {
     expect(posts(fetchMock)).toEqual([{ action: "approve", source: "Bad Feed", url: "https://bad.example/feed" }]);
   });
 
-  it("shows a refused action under the feed's row", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  it("shows a refused action under the feed's row and reloads the report", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/feed-repair") return answer({ error: "That address is no longer on offer." }, 409);
       return answer(repairReport());
-    }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
     renderAdmin();
     fireEvent.click(await screen.findByRole("button", { name: "Not this one" }));
     expect((await screen.findByRole("alert")).textContent).toBe("That address is no longer on offer.");
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/feed-status")).toHaveLength(2));
+  });
+
+  it("keeps the actions disabled until the reloaded report is on screen", async () => {
+    let finishReload: (res: Response) => void = () => {};
+    const reloaded = new Promise<Response>((resolve) => { finishReload = resolve; });
+    let statusCalls = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url === "/api/feed-repair") return Promise.resolve(answer({ ok: true }));
+      statusCalls += 1;
+      if (statusCalls === 1) return Promise.resolve(answer(repairReport()));
+      return reloaded;
+    }));
+    renderAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo keep" }));
+    await waitFor(() => expect(statusCalls).toBe(2));
+    expect(screen.getByRole("button", { name: "Use this address" })).toHaveProperty("disabled", true);
+    finishReload(answer(repairReport()));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Use this address" })).toHaveProperty("disabled", false));
   });
 
   it("runs a search, disables the actions while it runs and says what it found", async () => {

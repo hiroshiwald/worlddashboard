@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import {
-  approveCandidate, loadCandidates, loadFeedRepairs, rejectCandidate, saveSearch, setHold, type FeedCandidate,
+  approveCandidate, loadCandidates, loadFeedRepairs, rejectCandidate, restoreAddress, saveSearch, setHold, type FeedCandidate,
 } from "../../feed-repair";
 import { runRepairSearch } from "../../feed-repair-search";
 import type { SourceMeta } from "../../../types";
@@ -56,11 +56,12 @@ describe.skipIf(!TEST_DATABASE_URL)("feed repair storage (real Postgres)", () =>
   it("approves only an address on offer, clears the other offers and the search", async () => {
     await saveSearch(sql!, "A", [candidate("https://a.example/feed"), candidate("https://a.example/rss")], "Found 2.", NOW);
     await saveSearch(sql!, "B", [candidate("https://b.example/feed")], "Found 1.", NOW);
-    await setHold(sql!, "A", "kept", NOW);
-    expect(await approveCandidate(sql!, "A", "https://b.example/feed", NOW)).toBe(false);
-    expect(await approveCandidate(sql!, "A", "https://a.example/rss", new Date("2026-12-12T09:00:00Z"))).toBe(true);
+    await setHold(sql!, "A", "kept");
+    expect(await approveCandidate(sql!, "A", "https://b.example/feed", "https://a.example/old", NOW)).toBe(false);
+    expect(await approveCandidate(sql!, "A", "https://a.example/rss", "https://a.example/old", new Date("2026-12-12T09:00:00Z"))).toBe(true);
     expect((await loadFeedRepairs(sql!)).get("A")).toEqual({
-      url: "https://a.example/rss", hold: null, searchedAt: null, searchNote: null, decidedAt: "2026-12-12T09:00:00.000Z",
+      url: "https://a.example/rss", replaces: "https://a.example/old", approvedAt: "2026-12-12T09:00:00.000Z",
+      hold: null, searchedAt: null, searchNote: null,
     });
     const sets = await loadCandidates(sql!);
     expect(sets.offered.get("A")).toBeUndefined();
@@ -70,25 +71,51 @@ describe.skipIf(!TEST_DATABASE_URL)("feed repair storage (real Postgres)", () =>
   it("refuses to approve a rejected address", async () => {
     await saveSearch(sql!, "A", [candidate("https://a.example/feed")], "Found 1.", NOW);
     await rejectCandidate(sql!, "A", "https://a.example/feed");
-    expect(await approveCandidate(sql!, "A", "https://a.example/feed", NOW)).toBe(false);
+    expect(await approveCandidate(sql!, "A", "https://a.example/feed", "https://a.example/old", NOW)).toBe(false);
     expect((await loadFeedRepairs(sql!)).get("A")!.url).toBeNull();
+  });
+
+  it("refuses an address that another feed uses already", async () => {
+    await saveSearch(sql!, "A", [candidate("https://shared.example/feed")], "Found 1.", NOW);
+    await saveSearch(sql!, "B", [candidate("https://shared.example/feed")], "Found 1.", NOW);
+    expect(await approveCandidate(sql!, "A", "https://shared.example/feed", "https://a.example/old", NOW)).toBe(true);
+    expect(await approveCandidate(sql!, "B", "https://shared.example/feed", "https://b.example/old", NOW)).toBe(false);
+    expect((await loadFeedRepairs(sql!)).get("B")!.url).toBeNull();
+  });
+
+  it("does not offer again an address approved while the search ran", async () => {
+    await saveSearch(sql!, "A", [candidate("https://a.example/feed")], "Found 1.", NOW);
+    await approveCandidate(sql!, "A", "https://a.example/feed", "https://a.example/old", NOW);
+    await saveSearch(sql!, "A", [candidate("https://a.example/feed"), candidate("https://a.example/rss")], "Found 2.", NOW);
+    expect((await loadCandidates(sql!)).offered.get("A")!.map((c) => c.url)).toEqual(["https://a.example/rss"]);
+    expect((await loadFeedRepairs(sql!)).get("A")!.url).toBe("https://a.example/feed");
+  });
+
+  it("restores the file's address and says when there is none to restore", async () => {
+    await saveSearch(sql!, "A", [candidate("https://a.example/feed")], "Found 1.", NOW);
+    await approveCandidate(sql!, "A", "https://a.example/feed", "https://a.example/old", NOW);
+    expect(await restoreAddress(sql!, "A")).toBe(true);
+    expect((await loadFeedRepairs(sql!)).get("A")).toMatchObject({ url: null, replaces: null, approvedAt: null });
+    expect(await restoreAddress(sql!, "A")).toBe(false);
+    expect(await restoreAddress(sql!, "Z")).toBe(false);
   });
 
   it("sets and clears a hold without touching the approved address", async () => {
     await saveSearch(sql!, "A", [candidate("https://a.example/feed")], "Found 1.", NOW);
-    await approveCandidate(sql!, "A", "https://a.example/feed", NOW);
-    await setHold(sql!, "A", "off", NOW);
-    expect((await loadFeedRepairs(sql!)).get("A")).toMatchObject({ url: "https://a.example/feed", hold: "off" });
-    await setHold(sql!, "A", null, NOW);
-    expect((await loadFeedRepairs(sql!)).get("A")).toMatchObject({ url: "https://a.example/feed", hold: null });
-    await setHold(sql!, "C", "kept", NOW);
+    await approveCandidate(sql!, "A", "https://a.example/feed", "https://a.example/old", NOW);
+    await setHold(sql!, "A", "off");
+    const approved = { url: "https://a.example/feed", approvedAt: NOW.toISOString() };
+    expect((await loadFeedRepairs(sql!)).get("A")).toMatchObject({ ...approved, hold: "off" });
+    await setHold(sql!, "A", null);
+    expect((await loadFeedRepairs(sql!)).get("A")).toMatchObject({ ...approved, hold: null });
+    await setHold(sql!, "C", "kept");
     expect((await loadFeedRepairs(sql!)).get("C")).toMatchObject({ url: null, hold: "kept", searchedAt: null });
   });
 
   it("migration 015 runs again without error", async () => {
     const text = await readFile(path.join(MIGRATIONS_DIR, "015_feed_repair.sql"), "utf8");
     for (const statement of splitStatements(text)) await pool!.query(statement);
-    await setHold(sql!, "A", "kept", NOW);
+    await setHold(sql!, "A", "kept");
     expect((await loadFeedRepairs(sql!)).size).toBe(1);
   });
 });
@@ -146,6 +173,26 @@ describe.skipIf(!TEST_DATABASE_URL)("replacement search run (real Postgres)", ()
     expect(sets.offered.get("b")).toBeUndefined();
     const repairs = await loadFeedRepairs(sql!);
     expect(repairs.get("b")!.searchNote).toMatch(/^None of 5 addresses gave articles/);
+  });
+
+  it("searches a replaced feed on the publisher's site and may offer the file's address back", async () => {
+    const now = Date.now();
+    const at = new Date(now - 60_000).toISOString();
+    await saveSearch(sql!, "a", [candidate("https://feeds.host.example/a")], "Found 1.", new Date(now - 86_400_000));
+    await approveCandidate(sql!, "a", "https://feeds.host.example/a", "https://a.example/rss", new Date(now - 86_400_000));
+    await addCheck("a", at, null); // the approved address broke too
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "https://a.example/rss") return rss();
+      return new Response("missing", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await runRepairSearch(sql!, { sources: [source("a")], clock: () => now, deadline: now });
+
+    const fetched = fetchMock.mock.calls.map((c) => c[0]);
+    expect(fetched).toContain("https://a.example"); // the publisher's home page, not feeds.host.example
+    expect(fetched).not.toContain("https://feeds.host.example/a"); // the current address
+    expect((await loadCandidates(sql!)).offered.get("a")!.map((c) => c.url)).toEqual(["https://a.example/rss"]);
   });
 
   it("starts no feed after the deadline", async () => {

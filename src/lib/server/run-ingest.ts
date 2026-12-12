@@ -97,9 +97,9 @@ async function loadIngestSources(sql: Sql): Promise<SourceMeta[]> {
 
 // Non-fatal like the fame sweep: the Status tab is a view of ingest, so a
 // failed write of fetch results must not stop the collection itself.
-async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[]): Promise<number | null> {
+async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[], checkedAt: Date): Promise<number | null> {
   try {
-    return await recordFeedChecks(sql, diagnostics, new Date());
+    return await recordFeedChecks(sql, diagnostics, checkedAt);
   } catch (err) {
     console.error('[ingest] stage "record-feed-checks" failed (non-fatal, continuing)', err);
     return null;
@@ -131,6 +131,9 @@ export async function runIngest(): Promise<IngestResult> {
     }
 
     const sql = getSql();
+    // The checks carry the time the run read the admin's decisions, so an
+    // approval made while the run fetches still counts as not yet checked.
+    const checkedAt = new Date();
     const sources = await loadIngestSources(sql);
     const { items, feedsAttempted, feedsSucceeded, feedDiagnostics } = await runStage("fetch-feeds", () =>
       fetchAllFeeds(sources, ingestCache),
@@ -138,7 +141,7 @@ export async function runIngest(): Promise<IngestResult> {
     counts.feedsSucceeded = feedsSucceeded;
     counts.feedsAttempted = feedsAttempted;
 
-    counts.feedChecks = await recordFeedChecksStage(sql, feedDiagnostics);
+    counts.feedChecks = await recordFeedChecksStage(sql, feedDiagnostics, checkedAt);
     const { inserted, duplicates } = await runStage("persist-articles", () => persistArticles(sql, items));
     counts.inserted = inserted;
     counts.duplicates = duplicates;

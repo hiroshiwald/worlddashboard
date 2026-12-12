@@ -1,6 +1,6 @@
 import type { FeedDiagnostic } from "@/lib/types";
 import type { Sql, SqlRow } from "./db";
-import { loadCandidates, loadFeedRepairs, type FeedCandidate, type FeedRepair, type Hold } from "./feed-repair";
+import { approvedUrl, loadCandidates, loadFeedRepairs, type FeedCandidate, type FeedRepair, type Hold } from "./feed-repair";
 
 // The Status tab: per feed, the fetch results of each ingest run (one row per
 // feed per UTC day in feed_checks_daily), the articles that arrived, and the
@@ -52,8 +52,8 @@ export interface FeedStatus extends FeedSourceRef {
   hold: Hold | null;
   /** True when `url` is an address the admin approved. */
   replaced: boolean;
-  /** The admin's last decision on this feed. */
-  decidedAt: string | null;
+  /** When the admin approved `url`; null unless replaced. */
+  approvedAt: string | null;
   searchedAt: string | null;
   searchNote: string | null;
   /** The best working address that a search offers; null when none. */
@@ -254,10 +254,13 @@ export interface RepairInfo {
 function toStatus(feed: FeedSourceRef, t: Tally, days: string[], info: RepairInfo): FeedStatus {
   const { repair, candidate } = info;
   const state = classifyFeed(t, repair?.hold ?? null);
+  const approved = approvedUrl(repair, feed.url);
+  let approvedAt: string | null = null;
+  if (approved !== null && repair !== undefined) approvedAt = repair.approvedAt;
   const failed = state === "broken" || state === "failing";
   return {
     ...feed,
-    url: repair?.url ?? feed.url,
+    url: approved ?? feed.url,
     state,
     in7d: t.in7d,
     in30d: t.in30d,
@@ -271,8 +274,8 @@ function toStatus(feed: FeedSourceRef, t: Tally, days: string[], info: RepairInf
       return { day, arrived: t.arrived.get(day) ?? 0, checks: c?.checks ?? 0, failures: c?.failures ?? 0 };
     }),
     hold: repair?.hold ?? null,
-    replaced: typeof repair?.url === "string",
-    decidedAt: repair?.decidedAt ?? null,
+    replaced: approved !== null,
+    approvedAt,
     searchedAt: repair?.searchedAt ?? null,
     searchNote: repair?.searchNote ?? null,
     candidate: candidate ?? null,

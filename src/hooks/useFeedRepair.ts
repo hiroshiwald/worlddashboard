@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 
 // The admin's feed repair actions (POST /api/feed-repair).
 
-export type RepairAction = "search" | "approve" | "reject" | "keep" | "off" | "resume";
+export type RepairAction = "search" | "approve" | "reject" | "restore" | "keep" | "off" | "resume";
 
 export interface RepairRequest {
   action: RepairAction;
@@ -69,8 +69,10 @@ async function perform(req: RepairRequest): Promise<string | null> {
   return runSummary(parseSearchRun(await res.json()));
 }
 
-/** One action at a time. `onChange` reloads the report after a success. */
-export function useFeedRepair(onChange: () => void) {
+/** One action at a time. `reload` loads the report again after each action,
+ * also a refused one (the offer may have changed); the action stays pending
+ * until the new report is on screen. */
+export function useFeedRepair(reload: () => Promise<void>) {
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<RepairNotice | null>(null);
   const send = useCallback((req: RepairRequest) => {
@@ -82,11 +84,14 @@ export function useFeedRepair(onChange: () => void) {
       .then(
         (text) => {
           if (text !== null) setNotice({ source, text, error: false });
-          onChange();
+          return reload();
         },
-        (e: Error) => setNotice({ source, text: e.message, error: true }),
+        (e: Error) => {
+          setNotice({ source, text: e.message, error: true });
+          return reload();
+        },
       )
       .finally(() => setPending(null));
-  }, [onChange]);
+  }, [reload]);
   return { pending, notice, send };
 }

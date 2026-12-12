@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { addressesToTry, feedLinksIn, googleNewsUrl, movedAddress, searchFeed, siteOf, COMMON_PATHS } from "../feed-discovery";
+import { addressesToTry, checkAddress, feedLinksIn, googleNewsUrl, movedAddress, searchFeed, siteOf, COMMON_PATHS } from "../feed-discovery";
 import type { SourceMeta } from "../types";
 
 const source: SourceMeta = { name: "A", category: "News", tier: "1", url: "https://a.example/old.xml", type: "RSS" };
@@ -40,6 +40,15 @@ describe("feedLinksIn", () => {
       "https://a.example/world/rss.xml",
     ]);
   });
+  it("keeps page links only on the site or its subdomains, and declared links on any host", () => {
+    const html = `<link rel="alternate" type="application/rss+xml" href="https://feeds.feedburner.com/a">
+      <a href="https://evil.example/rss">x</a><a href="https://news.a.example/rss">y</a><a href="https://www.a.example/feed">z</a>`;
+    expect(feedLinksIn(html, "https://www.a.example")).toEqual([
+      "https://feeds.feedburner.com/a",
+      "https://news.a.example/rss",
+      "https://www.a.example/feed",
+    ]);
+  });
   it("keeps at most six links of each kind", () => {
     const html = Array.from({ length: 9 }, (_, i) => `<a href="/rss/${i}">x</a>`).join("");
     expect(feedLinksIn(html, "https://a.example")).toHaveLength(6);
@@ -48,7 +57,8 @@ describe("feedLinksIn", () => {
 
 describe("addressesToTry", () => {
   it("tries page links, then the usual paths, then Google News, without duplicates or excluded addresses", () => {
-    const links = ["https://a.example/feed", "https://a.example/news.rss", "http://127.0.0.1/rss", "ftp://a.example/rss"];
+    const links = ["https://a.example/feed", "https://a.example/news.rss", "http://127.0.0.1/rss", "ftp://a.example/rss",
+      "http://localhost./rss", "http://app.localhost/rss", "http://db.internal/rss"];
     const found = addressesToTry("https://a.example", links, null, new Set(["https://a.example/rss.xml"]));
     expect(found[0]).toEqual({ url: "https://a.example/feed", method: "link" });
     expect(found[1]).toEqual({ url: "https://a.example/news.rss", method: "link" });
@@ -57,7 +67,7 @@ describe("addressesToTry", () => {
     expect(paths).not.toContain("https://a.example/rss.xml"); // excluded
     expect(paths).toHaveLength(COMMON_PATHS.length - 2);
     expect(found.at(-1)).toEqual({ url: googleNewsUrl("https://a.example"), method: "google" });
-    expect(found.some((a) => a.url.includes("127.0.0.1") || a.url.startsWith("ftp:"))).toBe(false);
+    expect(found.filter((a) => a.method === "link")).toHaveLength(2);
   });
 });
 
@@ -76,6 +86,21 @@ describe("movedAddress", () => {
       { url: "https://a.example/status/feed/", method: "path" },
       { url: "https://a.example/rss", method: "path" },
     ]);
+  });
+});
+
+describe("checkAddress", () => {
+  const address = { url: "https://a.example/new.xml", method: "path" as const };
+  it("counts only items with a real date: an undated item is not proof of a live feed", async () => {
+    const undated = `<rss><channel><item><title>Evergreen page</title><link>https://a.example/e</link></item></channel></rss>`;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(undated)));
+    expect(await checkAddress(source, address)).toBeNull();
+  });
+  it("stores a title cut through an emoji without the broken half", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => rss("x".repeat(499) + "\u{1F600}")));
+    const found = await checkAddress(source, address);
+    expect(found!.titles[0].isWellFormed()).toBe(true);
+    expect(found!.titles[0]).toBe("x".repeat(499) + "\uFFFD");
   });
 });
 

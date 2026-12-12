@@ -6,7 +6,7 @@ function feed(name: string, over: Partial<FeedStatus> = {}): FeedStatus {
   return {
     name, category: "News", url: `https://${name}.example/rss`, state: "silent",
     in7d: 0, in30d: 0, read30d: 0, lastArrivalAt: null, lastCheckedAt: "2026-12-12T07:00:00.000Z",
-    lastOkAt: null, lastError: null, days: [], hold: null, replaced: false, decidedAt: null,
+    lastOkAt: null, lastError: null, days: [], hold: null, replaced: false, approvedAt: null,
     searchedAt: null, searchNote: null, candidate: null, ...over,
   };
 }
@@ -28,9 +28,9 @@ describe("searchQueue", () => {
     expect(searchQueue([feed("kept", { hold: "kept" }), feed("off", { hold: "off" })])).toEqual([]);
   });
   it("skips a feed whose approved address has not been checked yet", () => {
-    const waiting = feed("waiting", { replaced: true, decidedAt: "2026-12-12T07:30:00.000Z" });
-    const checked = feed("checked", { replaced: true, decidedAt: "2026-12-12T06:00:00.000Z" });
-    const never = feed("never", { replaced: true, decidedAt: "2026-12-12T06:00:00.000Z", lastCheckedAt: null });
+    const waiting = feed("waiting", { replaced: true, approvedAt: "2026-12-12T07:30:00.000Z" });
+    const checked = feed("checked", { replaced: true, approvedAt: "2026-12-12T06:00:00.000Z" });
+    const never = feed("never", { replaced: true, approvedAt: "2026-12-12T06:00:00.000Z", lastCheckedAt: null });
     expect(searchQueue([waiting, checked, never]).map((f) => f.name)).toEqual(["checked"]);
   });
 });

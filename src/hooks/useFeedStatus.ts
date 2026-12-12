@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FeedState, FeedStatusReport } from "@/lib/server/feed-status";
 
 export type FeedStatusLoad =
@@ -41,7 +41,7 @@ function isCandidate(value: unknown): boolean {
 
 function isRepair(f: Record<string, unknown>): boolean {
   if (!HOLDS.includes(f.hold as string | null) || typeof f.replaced !== "boolean") return false;
-  if (![f.decidedAt, f.searchedAt].every(isTimeOrNull)) return false;
+  if (![f.approvedAt, f.searchedAt].every(isTimeOrNull)) return false;
   if (f.searchNote !== null && typeof f.searchNote !== "string") return false;
   return isCandidate(f.candidate);
 }
@@ -79,19 +79,26 @@ function keepReport(current: FeedStatusLoad): FeedStatusLoad {
 }
 
 /** Loads the report on mount, on reload(), and each time dataVersion changes
- * (the dashboard sets a new one after each collection run it sees). */
+ * (the dashboard sets a new one after each collection run it sees). Only the
+ * newest request may set the state: an older, slower answer is dropped. */
 export function useFeedStatus(dataVersion: string | null) {
   const [load, setLoad] = useState<FeedStatusLoad>({ status: "loading" });
-  const reload = useCallback(() => {
+  const latest = useRef(0);
+  const reload = useCallback((): Promise<void> => {
+    const id = ++latest.current;
     setLoad(keepReport);
-    // Detached: both outcomes land in state.
-    fetchFeedStatus().then(
-      (report) => setLoad({ status: "ready", report }),
-      (e: Error) => setLoad({ status: "error", message: e.message }),
+    return fetchFeedStatus().then(
+      (report) => {
+        if (id === latest.current) setLoad({ status: "ready", report });
+      },
+      (e: Error) => {
+        if (id === latest.current) setLoad({ status: "error", message: e.message });
+      },
     );
   }, []);
   useEffect(() => {
-    reload();
+    // Detached: both outcomes land in state.
+    void reload();
   }, [reload, dataVersion]);
   return { load, reload };
 }

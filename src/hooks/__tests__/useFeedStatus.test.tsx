@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { parseFeedStatus, useFeedStatus } from "../useFeedStatus";
 
 const feed = {
   name: "A", category: "News", url: "https://a.example/rss", state: "ok", in7d: 1, in30d: 2, read30d: 0,
   lastArrivalAt: "2026-12-10T09:00:00Z", lastCheckedAt: null, lastOkAt: null, lastError: null,
   days: [{ day: "2026-12-11", arrived: 1, checks: 2, failures: 0 }],
-  hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
+  hold: null, replaced: false, approvedAt: null, searchedAt: null, searchNote: null, candidate: null,
 };
 const candidate = { url: "https://a.example/feed", method: "link", itemsIn7d: 4, newestItemAt: "2026-12-10T09:00:00Z", titles: ["One"] };
 const report = { now: "2026-12-11T00:00:00Z", lastRunAt: null, feeds: [feed] };
@@ -58,5 +58,16 @@ describe("useFeedStatus", () => {
   });
   it("fails on a malformed answer", async () => {
     expect(await loadWith(new Response("{}"))).toEqual({ status: "error", message: "Unexpected feed status answer" });
+  });
+  it("drops an older answer that arrives after a newer one", async () => {
+    let answerFirst: (res: Response) => void = () => {};
+    const first = new Promise<Response>((resolve) => { answerFirst = resolve; });
+    const newer = { ...report, now: "2026-12-11T01:00:00Z" };
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(new Response(JSON.stringify(newer))));
+    const { result } = renderHook(() => useFeedStatus(null));
+    await act(() => result.current.reload());
+    expect(result.current.load).toEqual({ status: "ready", report: newer });
+    await act(async () => { answerFirst(new Response(JSON.stringify(report))); });
+    expect(result.current.load).toEqual({ status: "ready", report: newer });
   });
 });

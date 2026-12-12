@@ -8,7 +8,7 @@ import { useIsAdmin } from "@/components/AdminContext";
 import RepairRow from "./RepairRow";
 import {
   STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent,
-  reasonLine, showsRepair, visibleFeeds, type Sort, type SortKey, type StateFilter,
+  needsNewAddress, reasonLine, showsRepair, visibleFeeds, type Sort, type SortKey, type StateFilter,
 } from "./status-logic";
 
 export interface StatusTabProps {
@@ -76,7 +76,7 @@ interface Repair {
 
 /** Admin only. Runs the replacement search now; it also runs once a day. */
 function SearchBar({ feeds, repair, dark }: { feeds: FeedStatus[]; repair: Repair; dark: boolean }) {
-  const due = feeds.filter((f) => (f.state === "broken" || f.state === "silent") && f.hold === null).length;
+  const due = feeds.filter(needsNewAddress).length;
   const searching = repair.pending === "";
   const notice = repair.notice;
   let label = "Search for new addresses";
@@ -240,7 +240,7 @@ export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabP
     return (
       <Message dark={dark}>
         <p role="alert">Could not load feed status: {load.message}</p>
-        <button type="button" onClick={reload} className="mt-3 rounded-md border px-3 py-1 text-xs">Retry</button>
+        <button type="button" onClick={() => void reload()} className="mt-3 rounded-md border px-3 py-1 text-xs">Retry</button>
       </Message>
     );
   }

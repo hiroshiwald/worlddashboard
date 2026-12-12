@@ -36,10 +36,14 @@ function parseUrl(raw: string, base?: string): URL | null {
   }
 }
 
+// A redirect is not checked again (fetch follows it), and a public name can
+// resolve to a private address. On Vercel the function has no private
+// network to reach, and a fetched answer reaches the admin only as a feed
+// with dated articles.
 function isPublicHttp(url: URL): boolean {
   if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  const host = url.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || /\.(localhost|local|internal)$/.test(host)) return false;
   if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return false; // IP literals
   return host.includes(".");
 }
@@ -68,8 +72,14 @@ function attribute(tag: string, name: string): string | null {
   return match.slice(1).find((value) => value !== undefined) ?? null;
 }
 
+function onSite(url: URL, site: URL): boolean {
+  const host = site.hostname.replace(/^www\./, "");
+  return url.hostname === host || url.hostname.endsWith(`.${host}`);
+}
+
 /** Pure. Feed addresses that a home page names: <link rel="alternate"> tags
- * of an RSS or Atom type first, then links whose address names rss, feed or atom. */
+ * of an RSS or Atom type first (on any host: the publisher declares them),
+ * then links on the site whose address names rss, feed or atom. */
 export function feedLinksIn(html: string, base: string): string[] {
   const declared: string[] = [];
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
@@ -84,9 +94,12 @@ export function feedLinksIn(html: string, base: string): string[] {
     const href = attribute(tag, "href");
     if (href !== null && /(^|[/.?=_-])(rss|feeds?|atom)([/.?=_-]|$)/i.test(href)) linked.push(href);
   }
-  const resolved = [...declared.slice(0, MAX_PAGE_LINKS), ...linked.slice(0, MAX_PAGE_LINKS)]
-    .map((href) => parseUrl(href.replace(/&amp;/g, "&"), base));
-  return resolved.filter((u): u is URL => u !== null).map((u) => u.href);
+  const resolve = (hrefs: string[]) => hrefs
+    .map((href) => parseUrl(href.replace(/&amp;/g, "&"), base))
+    .filter((u): u is URL => u !== null);
+  const site = new URL(base);
+  const own = resolve(linked).filter((u) => onSite(u, site));
+  return [...resolve(declared).slice(0, MAX_PAGE_LINKS), ...own.slice(0, MAX_PAGE_LINKS)].map((u) => u.href);
 }
 
 /** Pure. The feed's own path on the publisher's site when the feed's host is
@@ -135,20 +148,27 @@ async function fetchHomePage(site: string): Promise<{ html: string | null; note:
   }
 }
 
+/** Pure. A title Postgres jsonb accepts: no lone surrogate (a cut through
+ * an emoji) and no NUL. */
+function storableTitle(title: string): string {
+  return title.toWellFormed().replaceAll("\u0000", "");
+}
+
 /** Fetches and parses one address as ingest would. Null when it gives no
- * article from the last 7 days. */
+ * article with a real date from the last 7 days (the parser dates an undated
+ * item "now" and marks it estimated). */
 export async function checkAddress(source: SourceMeta, address: Address): Promise<FeedCandidate | null> {
   const outcome = await fetchDirect({ ...source, url: address.url, altUrl: undefined });
-  if (!outcome.ok || outcome.items.length === 0) return null;
-  const times = outcome.items.map((i) => Date.parse(i.published)).filter(Number.isFinite);
-  if (times.length === 0) return null;
-  const newest = Math.max(...times);
+  if (!outcome.ok) return null;
+  const dated = outcome.items.filter((i) => i.publishedEstimated !== true && Number.isFinite(Date.parse(i.published)));
+  if (dated.length === 0) return null;
+  const newest = Math.max(...dated.map((i) => Date.parse(i.published)));
   return {
     url: address.url,
     method: address.method,
-    itemsIn7d: outcome.items.length,
+    itemsIn7d: dated.length,
     newestItemAt: new Date(newest).toISOString(),
-    titles: outcome.items.slice(0, SAMPLE_TITLES).map((i) => i.title),
+    titles: dated.slice(0, SAMPLE_TITLES).map((i) => storableTitle(i.title)),
   };
 }
 

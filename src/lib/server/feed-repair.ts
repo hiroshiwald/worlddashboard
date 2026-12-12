@@ -11,10 +11,12 @@ export type CandidateMethod = "link" | "path" | "google";
 export interface FeedRepair {
   /** The address the admin approved; null keeps sources-data.json. */
   url: string | null;
+  /** The sources-data.json address that `url` replaced. */
+  replaces: string | null;
+  approvedAt: string | null;
   hold: Hold | null;
   searchedAt: string | null;
   searchNote: string | null;
-  decidedAt: string | null;
 }
 
 export interface FeedCandidate {
@@ -42,6 +44,11 @@ function isoOrNull(value: unknown): string | null {
   return new Date(ms).toISOString();
 }
 
+function textOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return String(value);
+}
+
 function toHold(value: unknown): Hold | null {
   if (value === null || value === undefined) return null;
   if (!HOLDS.includes(value as Hold)) throw new Error(`feed-repair: invalid hold ${String(value)}`);
@@ -49,18 +56,30 @@ function toHold(value: unknown): Hold | null {
 }
 
 export async function loadFeedRepairs(sql: Sql): Promise<Map<string, FeedRepair>> {
-  const rows = await sql`SELECT source_name, url, hold, searched_at, search_note, decided_at FROM feed_repairs`;
+  const rows = await sql`
+    SELECT source_name, url, replaces, approved_at, hold, searched_at, search_note FROM feed_repairs
+  `;
   const repairs = new Map<string, FeedRepair>();
   for (const row of rows) {
     repairs.set(String(row.source_name), {
-      url: row.url === null ? null : String(row.url),
+      url: textOrNull(row.url),
+      replaces: textOrNull(row.replaces),
+      approvedAt: isoOrNull(row.approved_at),
       hold: toHold(row.hold),
       searchedAt: isoOrNull(row.searched_at),
-      searchNote: row.search_note === null ? null : String(row.search_note),
-      decidedAt: isoOrNull(row.decided_at),
+      searchNote: textOrNull(row.search_note),
     });
   }
   return repairs;
+}
+
+/** Pure. The approved address that replaces `fileUrl`, the feed's address in
+ * sources-data.json; null when there is none, or when the file has changed
+ * the address since the approval (the file wins). */
+export function approvedUrl(repair: FeedRepair | undefined, fileUrl: string): string | null {
+  if (repair === undefined || repair.url === null) return null;
+  if (repair.replaces !== fileUrl) return null;
+  return repair.url;
 }
 
 /** Pure. The sources that ingest fetches: an approved address replaces the
@@ -71,11 +90,12 @@ export function applyFeedRepairs(sources: SourceMeta[], repairs: Map<string, Fee
   for (const s of sources) {
     const repair = repairs.get(s.name);
     if (repair?.hold === "off") continue;
-    if (repair === undefined || repair.url === null) {
+    const url = approvedUrl(repair, s.url);
+    if (url === null) {
       applied.push(s);
       continue;
     }
-    applied.push({ name: s.name, category: s.category, tier: s.tier, type: s.type, url: repair.url, site: s.site });
+    applied.push({ name: s.name, category: s.category, tier: s.tier, type: s.type, url, site: s.site });
   }
   return applied;
 }
@@ -132,6 +152,7 @@ export async function loadCandidates(sql: Sql): Promise<CandidateSets> {
 
 /** Records one search: the working addresses it found replace the earlier
  * offers (rejected addresses stay rejected), and the note says what it found.
+ * An address the admin approved while the search ran is not offered again.
  * One statement, so a failure leaves the earlier search in place. */
 export async function saveSearch(sql: Sql, source: string, found: FeedCandidate[], note: string, now: Date): Promise<void> {
   const at = now.toISOString();
@@ -140,6 +161,7 @@ export async function saveSearch(sql: Sql, source: string, found: FeedCandidate[
       SELECT c->>'url' AS url, c->>'method' AS method, (c->>'itemsIn7d')::int AS items_7d,
         (c->>'newestItemAt')::timestamptz AS newest_item_at, c->'titles' AS sample_titles
       FROM jsonb_array_elements(${JSON.stringify(found)}::jsonb) AS c
+      WHERE NOT EXISTS (SELECT 1 FROM feed_repairs r WHERE r.source_name = ${source} AND r.url = c->>'url')
     ), stale AS (
       DELETE FROM feed_candidates
       WHERE source_name = ${source} AND NOT rejected AND url NOT IN (SELECT url FROM incoming)
@@ -156,21 +178,36 @@ export async function saveSearch(sql: Sql, source: string, found: FeedCandidate[
   `;
 }
 
-/** Makes an offered address the feed's address. The feed's other offers go,
- * and its search starts over if the new address goes quiet too. Returns false
- * when the address is not on offer for this feed. */
-export async function approveCandidate(sql: Sql, source: string, url: string, now: Date): Promise<boolean> {
+/** Makes an offered address the feed's address in place of `replaces`, its
+ * address in sources-data.json. The feed's other offers go, and its search
+ * starts over if the new address goes quiet too. Returns false when the
+ * address is not on offer for this feed, or another feed uses it already. */
+export async function approveCandidate(sql: Sql, source: string, url: string, replaces: string, now: Date): Promise<boolean> {
   const rows = await sql`
     WITH chosen AS (
-      SELECT url FROM feed_candidates WHERE source_name = ${source} AND url = ${url} AND NOT rejected
+      SELECT url FROM feed_candidates
+      WHERE source_name = ${source} AND url = ${url} AND NOT rejected
+        AND NOT EXISTS (SELECT 1 FROM feed_repairs WHERE url = ${url} AND source_name <> ${source})
     ), cleared AS (
       DELETE FROM feed_candidates
       WHERE source_name = ${source} AND NOT rejected AND EXISTS (SELECT 1 FROM chosen)
     )
-    INSERT INTO feed_repairs (source_name, url, decided_at)
-    SELECT ${source}, url, ${now.toISOString()}::timestamptz FROM chosen
+    INSERT INTO feed_repairs (source_name, url, replaces, approved_at)
+    SELECT ${source}, url, ${replaces}, ${now.toISOString()}::timestamptz FROM chosen
     ON CONFLICT (source_name) DO UPDATE SET
-      url = EXCLUDED.url, hold = NULL, decided_at = EXCLUDED.decided_at, searched_at = NULL, search_note = NULL
+      url = EXCLUDED.url, replaces = EXCLUDED.replaces, approved_at = EXCLUDED.approved_at,
+      hold = NULL, searched_at = NULL, search_note = NULL
+    RETURNING source_name
+  `;
+  return rows.length === 1;
+}
+
+/** Goes back to the feed's address in sources-data.json. Returns false when
+ * the feed has no approved address. */
+export async function restoreAddress(sql: Sql, source: string): Promise<boolean> {
+  const rows = await sql`
+    UPDATE feed_repairs SET url = NULL, replaces = NULL, approved_at = NULL
+    WHERE source_name = ${source} AND url IS NOT NULL
     RETURNING source_name
   `;
   return rows.length === 1;
@@ -187,10 +224,9 @@ export async function rejectCandidate(sql: Sql, source: string, url: string): Pr
 }
 
 /** kept: no more searches. off: no more searches and no fetches. null: both resume. */
-export async function setHold(sql: Sql, source: string, hold: Hold | null, now: Date): Promise<void> {
+export async function setHold(sql: Sql, source: string, hold: Hold | null): Promise<void> {
   await sql`
-    INSERT INTO feed_repairs (source_name, hold, decided_at)
-    VALUES (${source}, ${hold}, ${now.toISOString()}::timestamptz)
-    ON CONFLICT (source_name) DO UPDATE SET hold = EXCLUDED.hold, decided_at = EXCLUDED.decided_at
+    INSERT INTO feed_repairs (source_name, hold) VALUES (${source}, ${hold})
+    ON CONFLICT (source_name) DO UPDATE SET hold = EXCLUDED.hold
   `;
 }
