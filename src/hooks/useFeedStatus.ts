@@ -54,16 +54,26 @@ async function fetchFeedStatus(): Promise<FeedStatusReport> {
   return parseFeedStatus(await res.json());
 }
 
-export function useFeedStatus() {
+// A reload keeps a report on screen until the new answer arrives.
+function keepReport(current: FeedStatusLoad): FeedStatusLoad {
+  if (current.status === "ready") return current;
+  return { status: "loading" };
+}
+
+/** Loads the report on mount, on reload(), and each time dataVersion changes
+ * (the dashboard sets a new one after each collection run it sees). */
+export function useFeedStatus(dataVersion: string | null) {
   const [load, setLoad] = useState<FeedStatusLoad>({ status: "loading" });
   const reload = useCallback(() => {
-    setLoad({ status: "loading" });
+    setLoad(keepReport);
     // Detached: both outcomes land in state.
     fetchFeedStatus().then(
       (report) => setLoad({ status: "ready", report }),
       (e: Error) => setLoad({ status: "error", message: e.message }),
     );
   }, []);
-  useEffect(reload, [reload]);
+  useEffect(() => {
+    reload();
+  }, [reload, dataVersion]);
   return { load, reload };
 }

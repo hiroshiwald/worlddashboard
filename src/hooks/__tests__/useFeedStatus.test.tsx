@@ -34,7 +34,7 @@ describe("parseFeedStatus", () => {
 describe("useFeedStatus", () => {
   async function loadWith(res: Response) {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(res));
-    const { result } = renderHook(() => useFeedStatus());
+    const { result } = renderHook(() => useFeedStatus(null));
     expect(result.current.load.status).toBe("loading");
     await waitFor(() => expect(result.current.load.status).not.toBe("loading"));
     return result.current.load;

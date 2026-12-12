@@ -11,6 +11,8 @@ import {
 export interface StatusTabProps {
   dark: boolean;
   searchQuery: string;
+  /** The tab reloads each time this changes (after each collection run). */
+  dataVersion: string | null;
 }
 
 const DOT: Record<FeedState, string> = {
@@ -167,8 +169,8 @@ function HeaderRow({ sort, onSort, dark }: { sort: Sort; onSort: (k: SortKey) =>
   );
 }
 
-export default function StatusTab({ dark, searchQuery }: StatusTabProps) {
-  const { load, reload } = useFeedStatus();
+export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabProps) {
+  const { load, reload } = useFeedStatus(dataVersion);
   const [filter, setFilter] = useState<StateFilter>("all");
   const [sort, setSort] = useState<Sort>({ key: "state", desc: false });
   const feeds = load.status === "ready" ? load.report.feeds : [];

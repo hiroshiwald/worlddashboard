@@ -42,7 +42,7 @@ describe("StatusTab", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-01T00:00:00Z")); // the browser clock must not set the ages
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="" />);
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     expect(screen.getByText("Loading feed status…")).toBeTruthy();
     await screen.findByText("Bad Feed");
     const names = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("a")?.textContent);
@@ -55,7 +55,7 @@ describe("StatusTab", () => {
 
   it("filters by state", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="" />);
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     fireEvent.click(await screen.findByRole("button", { name: "OK 1" }));
     expect(screen.queryByText("Bad Feed")).toBeNull();
     expect(screen.getByText("Good Feed")).toBeTruthy();
@@ -66,7 +66,7 @@ describe("StatusTab", () => {
     const retried = new Promise<Response>((resolve) => { answerRetry = resolve; });
     const fetchMock = vi.fn().mockResolvedValueOnce(answer({ error: "x" }, 500)).mockReturnValueOnce(retried);
     vi.stubGlobal("fetch", fetchMock);
-    render(<StatusTab dark={false} searchQuery="" />);
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Could not load feed status: Failed to load feed status (500)");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.queryByRole("alert")).toBeNull();
@@ -76,21 +76,36 @@ describe("StatusTab", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("reloads when the dashboard data changes, and keeps the old report on screen until then", async () => {
+    let answerReload: (res: Response) => void = () => {};
+    const reloaded = new Promise<Response>((resolve) => { answerReload = resolve; });
+    const fetchMock = vi.fn().mockResolvedValueOnce(answer(report())).mockReturnValueOnce(reloaded);
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(<StatusTab dark={false} searchQuery="" dataVersion="2026-12-11T11:50:00.000Z" />);
+    await screen.findByText("Bad Feed");
+    rerender(<StatusTab dark={false} searchQuery="" dataVersion="2026-12-11T12:20:00.000Z" />);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Bad Feed")).toBeTruthy();
+    answerReload(answer(report({ feeds: [feed({ name: "New Feed" })] })));
+    await screen.findByText("New Feed");
+    expect(screen.queryByText("Bad Feed")).toBeNull();
+  });
+
   it("names the search text when no feed matches", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="zzz" />);
+    render(<StatusTab dark={false} searchQuery="zzz" dataVersion={null} />);
     expect(await screen.findByText("No feeds match “zzz”.")).toBeTruthy();
   });
 
   it("says when no run has recorded fetch results", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report({ lastRunAt: null }))));
-    render(<StatusTab dark={false} searchQuery="" />);
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     expect(await screen.findByText(/No collection run has recorded fetch results yet/)).toBeTruthy();
   });
 
   it("warns when the last run is more than an hour old", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report({ lastRunAt: "2026-12-11T10:00:00.000Z" }))));
-    render(<StatusTab dark={false} searchQuery="" />);
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     expect((await screen.findByText(/Last collection run 2 h ago\./)).textContent).toContain("No run since then");
   });
 });

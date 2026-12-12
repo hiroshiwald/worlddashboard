@@ -415,3 +415,9 @@ Older entries (2026-08-20 to 2026-11-16): DEVLOG-ARCHIVE.md. Do not read it at s
 - What it affected: `feed-fetcher.ts`, `migrations/014_feed_status.sql`, `feed-status.ts`, `useFeedStatus.ts`, tests.
 - Verification: check workflow wf_f7fd2f78-edc (3 agents) found 2 of 8 fixes did not hold; both are fixed here. Each new test fails on the old code: 3 quiet-feed tests on the old rule, 2 migration tests on a btree index and on 014 without the DROP, and 11 of 11 client mutants. tsc, 1765 tests (1 skipped) and the build pass.
 - Gotchas: if 014 ran on any database before this commit, run the file again there; `scripts/migrate.mjs` skips a version it has already recorded, so paste it in the SQL editor. The quiet rule still reads only `<item>` and `<entry>` blocks; a CDATA description that holds a literal `</item>` cuts the block, which gives a failure, not quiet.
+
+## 2026-12-12 Status tab reloads after each collection run
+- What changed: the Status tab took its data once, when opened, so after Refresh it kept showing "No checks yet". `DashboardTable` now passes `fetchedAt` (set after each article fetch, which follows each run it sees) through `TabContent` to `StatusTab` as `dataVersion`; `useFeedStatus(dataVersion)` reloads when it changes and keeps the old report on screen until the new answer arrives.
+- What it affected: `useFeedStatus.ts`, `StatusTab.tsx`, `TabContent.tsx`, `DashboardTable.tsx`, tests.
+- Verification: tsc and 1766 tests (1 skipped) pass. Mutants that drop `dataVersion` from the effect, or show "Loading" during a reload, fail the new test.
+- Gotchas: no unit test covers the `TabContent` wiring (`StatusTab` is a `next/dynamic` import); a mutant that passes `null` there survives. The local Postgres for integration tests had stopped; `service postgresql start` restarts it.

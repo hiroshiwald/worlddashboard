@@ -75,7 +75,7 @@ export default function DashboardTable() {
 
         <TabContent
           activeTab={activeTab} items={items} filteredItems={filteredItems} dark={dark} searchQuery={searchQuery}
-          onEntityClick={handleEntityClick} onEntitySelect={setPanelEntityId}
+          dataVersion={fetchedAt} onEntityClick={handleEntityClick} onEntitySelect={setPanelEntityId}
           mapFocus={mapFocus} onOpenMap={openOnMap}
         />
 
