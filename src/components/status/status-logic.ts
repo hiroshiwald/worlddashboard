@@ -1,4 +1,5 @@
 import type { FeedState, FeedStatus, FeedDay } from "@/lib/server/feed-status";
+import type { CandidateMethod } from "@/lib/server/feed-repair";
 
 export type StateFilter = FeedState | "all";
 export type SortKey = "name" | "state" | "lastArrivalAt" | "in7d" | "in30d" | "read30d";
@@ -99,6 +100,31 @@ export function reasonLine(feed: FeedStatus): string | null {
 /** Pure. True for the states that need the admin to act. */
 export function needsAction(state: FeedState): boolean {
   return state === "broken" || state === "silent" || state === "failing";
+}
+
+/** Pure. True while an address the admin approved waits for its first
+ * check. The replacement search (feed-repair-search.ts) skips such a feed. */
+export function waitsForApprovedAddress(feed: FeedStatus): boolean {
+  if (!feed.replaced || feed.decidedAt === null) return false;
+  if (feed.lastCheckedAt === null) return true;
+  return feed.decidedAt > feed.lastCheckedAt;
+}
+
+/** Pure. True when the admin sees repair actions under the feed's row. */
+export function showsRepair(feed: FeedStatus): boolean {
+  return feed.state === "broken" || feed.state === "silent" || feed.hold !== null;
+}
+
+export const METHOD_LABEL: Record<CandidateMethod, string> = {
+  link: "a feed link on the publisher's home page",
+  path: "a usual feed address on the publisher's site",
+  google: "a Google News search of the publisher's site",
+};
+
+/** Pure. What the last search did, for a feed with no address on offer. */
+export function searchLine(feed: FeedStatus, now: string): string {
+  if (feed.searchedAt === null) return "Not searched yet.";
+  return `Searched ${ageLabel(feed.searchedAt, now)}. ${feed.searchNote ?? ""}`.trim();
 }
 
 /** Pure. The share of the 30-day arrivals that a visitor opened, or null with no arrivals. */

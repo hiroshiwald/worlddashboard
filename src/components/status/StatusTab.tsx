@@ -3,9 +3,12 @@
 import { useMemo, useState } from "react";
 import type { FeedDay, FeedState, FeedStatus, FeedStatusReport } from "@/lib/server/feed-status";
 import { useFeedStatus } from "@/hooks/useFeedStatus";
+import { useFeedRepair, type RepairNotice, type RepairRequest } from "@/hooks/useFeedRepair";
+import { useIsAdmin } from "@/components/AdminContext";
+import RepairRow from "./RepairRow";
 import {
   STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent,
-  reasonLine, visibleFeeds, type Sort, type SortKey, type StateFilter,
+  reasonLine, showsRepair, visibleFeeds, type Sort, type SortKey, type StateFilter,
 } from "./status-logic";
 
 export interface StatusTabProps {
@@ -61,6 +64,31 @@ function StateChips({ counts, filter, onFilter, dark }: { counts: Record<StateFi
           {f === "all" ? "All" : STATE_LABEL[f]} {counts[f]}
         </button>
       ))}
+    </div>
+  );
+}
+
+interface Repair {
+  pending: string | null;
+  notice: RepairNotice | null;
+  send: (req: RepairRequest) => void;
+}
+
+/** Admin only. Runs the replacement search now; it also runs once a day. */
+function SearchBar({ feeds, repair, dark }: { feeds: FeedStatus[]; repair: Repair; dark: boolean }) {
+  const due = feeds.filter((f) => (f.state === "broken" || f.state === "silent") && f.hold === null).length;
+  const searching = repair.pending === "";
+  const notice = repair.notice;
+  let label = "Search for new addresses";
+  if (searching) label = "Searching\u2026 up to a minute";
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <button type="button" disabled={repair.pending !== null} onClick={() => repair.send({ action: "search" })}
+        className="rounded-md bg-blue-600 px-3 py-1 text-xs text-white disabled:opacity-50">{label}</button>
+      <span className={muted(dark)}>{due} {due === 1 ? "feed needs" : "feeds need"} a new address. A search also runs every day.</span>
+      {notice !== null && notice.source === "" && (
+        <span role={notice.error ? "alert" : "status"} className={notice.error ? "text-red-600" : muted(dark)}>{notice.text}</span>
+      )}
     </div>
   );
 }
@@ -175,8 +203,32 @@ function HeaderRow({ sort, onSort, dark }: { sort: Sort; onSort: (k: SortKey) =>
   );
 }
 
+interface FeedRowsProps {
+  feed: FeedStatus;
+  now: string;
+  dark: boolean;
+  /** Null for a visitor who is not the admin. */
+  repair: Repair | null;
+}
+
+function FeedRows({ feed, now, dark, repair }: FeedRowsProps) {
+  const showRepair = repair !== null && showsRepair(feed);
+  let notice: RepairNotice | null = null;
+  if (repair !== null && repair.notice?.source === feed.name) notice = repair.notice;
+  return (
+    <>
+      <FeedRowView feed={feed} now={now} dark={dark} />
+      {showRepair && (
+        <RepairRow feed={feed} now={now} dark={dark} busy={repair.pending !== null} notice={notice} onAction={repair.send} />
+      )}
+    </>
+  );
+}
+
 export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabProps) {
   const { load, reload } = useFeedStatus(dataVersion);
+  const isAdmin = useIsAdmin();
+  const repair = useFeedRepair(reload);
   const [filter, setFilter] = useState<StateFilter>("all");
   const [sort, setSort] = useState<Sort>({ key: "state", desc: false });
   const feeds = load.status === "ready" ? load.report.feeds : [];
@@ -195,6 +247,7 @@ export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabP
   return (
     <div className={`space-y-3 p-4 ${dark ? "text-slate-100" : "text-gray-900"}`}>
       <RunLine report={load.report} dark={dark} />
+      {isAdmin && <SearchBar feeds={feeds} repair={repair} dark={dark} />}
       <StateChips counts={counts} filter={filter} onFilter={setFilter} dark={dark} />
       <p className={`text-xs ${muted(dark)}`}>
         Bars: new articles per day for the last 30 days (UTC), on each feed&apos;s own scale. Red mark: every fetch failed that day. Amber mark: some fetches failed. No new articles: none arrived for 7 days. Read: articles opened from this dashboard.
@@ -202,7 +255,11 @@ export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabP
       <div className={`overflow-x-auto rounded-lg border ${dark ? "border-slate-800 bg-slate-900" : "border-gray-200 bg-white"}`}>
         <table className="w-full min-w-[860px] text-sm">
           <thead><HeaderRow sort={sort} onSort={(k) => setSort(nextSort(sort, k))} dark={dark} /></thead>
-          <tbody>{shown.map((f) => <FeedRowView key={f.name} feed={f} now={load.report.now} dark={dark} />)}</tbody>
+          <tbody>
+            {shown.map((f) => (
+              <FeedRows key={f.name} feed={f} now={load.report.now} dark={dark} repair={isAdmin ? repair : null} />
+            ))}
+          </tbody>
         </table>
         {shown.length === 0 && <Message dark={dark}>{emptyMessage(searchQuery)}</Message>}
       </div>

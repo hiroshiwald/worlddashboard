@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { FeedStatus } from "@/lib/server/feed-status";
-import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
+import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent, reasonLine, searchLine, showsRepair, visibleFeeds, waitsForApprovedAddress } from "../status-logic";
 
 function feed(over: Partial<FeedStatus>): FeedStatus {
   return {
@@ -108,5 +108,25 @@ describe("dayMark and dayTitle", () => {
   it("describes a day", () => {
     expect(dayTitle({ day: "2026-12-01", arrived: 1, checks: 4, failures: 1 })).toBe("Dec 1: 1 new article, 1 of 4 fetches failed");
     expect(dayTitle({ day: "2026-12-01", arrived: 2, checks: 0, failures: 0 })).toBe("Dec 1: 2 new articles, no fetch results");
+  });
+});
+
+describe("repair helpers", () => {
+  it("waits for an approved address until a check runs after the approval", () => {
+    const approved = { replaced: true, decidedAt: "2026-12-12T07:30:00.000Z" };
+    expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: "2026-12-12T07:00:00.000Z" }))).toBe(true);
+    expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: null }))).toBe(true);
+    expect(waitsForApprovedAddress(feed({ ...approved, lastCheckedAt: "2026-12-12T08:00:00.000Z" }))).toBe(false);
+    expect(waitsForApprovedAddress(feed({ replaced: false, decidedAt: "2026-12-12T07:30:00.000Z" }))).toBe(false);
+  });
+  it("shows repair actions for broken, silent, kept and turned-off feeds", () => {
+    expect(["broken", "silent", "failing", "ok"].map((state) => showsRepair(feed({ state: state as FeedStatus["state"] })))).toEqual([true, true, false, false]);
+    expect(showsRepair(feed({ state: "ok", hold: "kept" }))).toBe(true);
+    expect(showsRepair(feed({ state: "off", hold: "off" }))).toBe(true);
+  });
+  it("says when the last search ran and what it found", () => {
+    const now = "2026-12-12T12:00:00.000Z";
+    expect(searchLine(feed({}), now)).toBe("Not searched yet.");
+    expect(searchLine(feed({ searchedAt: "2026-12-12T09:00:00.000Z", searchNote: "Found 0." }), now)).toBe("Searched 3 h ago. Found 0.");
   });
 });

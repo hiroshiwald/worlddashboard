@@ -1,4 +1,5 @@
 import { searchFeed, type SearchResult } from "@/lib/feed-discovery";
+import { waitsForApprovedAddress } from "@/components/status/status-logic";
 import { isFetchableFeed } from "@/lib/feed-fetcher";
 import type { SourceMeta } from "@/lib/types";
 import type { Sql } from "./db";
@@ -23,13 +24,6 @@ export interface SearchRun {
   withOffer: number;
   /** Feeds in the queue that this run had no time for. */
   left: number;
-}
-
-/** Pure. True while an address the admin approved waits for its first check. */
-function waitsForApprovedAddress(f: FeedStatus): boolean {
-  if (!f.replaced || f.decidedAt === null) return false;
-  if (f.lastCheckedAt === null) return true;
-  return f.decidedAt > f.lastCheckedAt;
 }
 
 /** Pure. Broken or silent feeds that the admin did not keep or turn off,

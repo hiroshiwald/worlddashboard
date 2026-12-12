@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import StatusTab from "../StatusTab";
+import { AdminProvider } from "@/components/AdminContext";
 import type { FeedStatus, FeedStatusReport } from "@/lib/server/feed-status";
 
 const NOW = "2026-12-11T12:00:00.000Z";
@@ -108,5 +109,88 @@ describe("StatusTab", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report({ lastRunAt: "2026-12-11T10:00:00.000Z" }))));
     render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
     expect((await screen.findByText(/Last collection run 2 h ago\./)).textContent).toContain("No run since then");
+  });
+});
+
+describe("StatusTab for the admin", () => {
+  const offer = { url: "https://bad.example/feed", method: "link" as const, itemsIn7d: 12, newestItemAt: "2026-12-11T09:00:00.000Z", titles: ["Talks resume", "Port reopens"] };
+
+  function repairReport(): FeedStatusReport {
+    return report({
+      feeds: [
+        feed({ name: "Good Feed" }),
+        feed({ name: "Bad Feed", state: "broken", lastOkAt: null, lastError: "HTTP 404", candidate: offer }),
+        feed({ name: "Quiet Feed", state: "silent", lastArrivalAt: null, searchedAt: "2026-12-11T10:00:00.000Z", searchNote: "None of 8 addresses gave articles from the last 7 days." }),
+        feed({ name: "Kept Feed", state: "quiet", hold: "kept" }),
+      ],
+    });
+  }
+
+  function renderAdmin() {
+    render(<AdminProvider value={true}><StatusTab dark={false} searchQuery="" dataVersion={null} /></AdminProvider>);
+  }
+
+  function posts(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
+    return fetchMock.mock.calls.filter((c) => c[0] === "/api/feed-repair").map((c) => JSON.parse(c[1].body));
+  }
+
+  it("shows a visitor no repair actions", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(repairReport())));
+    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    await screen.findByText("Bad Feed");
+    expect(screen.queryByRole("button", { name: "Use this address" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Search for new addresses" })).toBeNull();
+  });
+
+  it("offers the address a search found, the last search of a feed with none, and Undo keep", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(repairReport())));
+    renderAdmin();
+    await screen.findByText("Bad Feed");
+    expect(screen.getByRole("link", { name: "https://bad.example/feed" })).toBeTruthy();
+    expect(screen.getByText(/12 articles in 7 days, newest 3 h ago\. Found in a feed link on the publisher's home page\./)).toBeTruthy();
+    expect(screen.getByText("Latest: \u201CTalks resume\u201D \u00B7 \u201CPort reopens\u201D")).toBeTruthy();
+    expect(screen.getByText("Searched 2 h ago. None of 8 addresses gave articles from the last 7 days.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo keep" })).toBeTruthy();
+    expect(screen.getByText("2 feeds need a new address. A search also runs every day.")).toBeTruthy();
+  });
+
+  it("approves an address, then reloads the report", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/feed-repair") return answer({ ok: true });
+      return answer(repairReport());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Use this address" }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/feed-status")).toHaveLength(2));
+    expect(posts(fetchMock)).toEqual([{ action: "approve", source: "Bad Feed", url: "https://bad.example/feed" }]);
+  });
+
+  it("shows a refused action under the feed's row", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/feed-repair") return answer({ error: "That address is no longer on offer." }, 409);
+      return answer(repairReport());
+    }));
+    renderAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Not this one" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That address is no longer on offer.");
+  });
+
+  it("runs a search, disables the actions while it runs and says what it found", async () => {
+    let finish: (res: Response) => void = () => {};
+    const searched = new Promise<Response>((resolve) => { finish = resolve; });
+    const fetchMock = vi.fn((url: string) => {
+      if (url === "/api/feed-repair") return searched;
+      return Promise.resolve(answer(repairReport()));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderAdmin();
+    fireEvent.click(await screen.findByRole("button", { name: "Search for new addresses" }));
+    expect(screen.getByRole("button", { name: "Searching\u2026 up to a minute" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Use this address" })).toHaveProperty("disabled", true);
+    finish(answer({ total: 2, searched: 2, withOffer: 1, left: 0 }));
+    expect((await screen.findByRole("status")).textContent).toBe("Searched 2 of 2 feeds. Found a working address for 1 feed.");
+    expect(posts(fetchMock)).toEqual([{ action: "search" }]);
+    expect(screen.getByRole("button", { name: "Search for new addresses" })).toHaveProperty("disabled", false);
   });
 });
