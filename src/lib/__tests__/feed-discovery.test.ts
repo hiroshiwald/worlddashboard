@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { addressesToTry, feedLinksIn, googleNewsUrl, searchFeed, siteOf, COMMON_PATHS } from "../feed-discovery";
+import { addressesToTry, feedLinksIn, googleNewsUrl, movedAddress, searchFeed, siteOf, COMMON_PATHS } from "../feed-discovery";
 import type { SourceMeta } from "../types";
 
 const source: SourceMeta = { name: "A", category: "News", tier: "1", url: "https://a.example/old.xml", type: "RSS" };
@@ -49,7 +49,7 @@ describe("feedLinksIn", () => {
 describe("addressesToTry", () => {
   it("tries page links, then the usual paths, then Google News, without duplicates or excluded addresses", () => {
     const links = ["https://a.example/feed", "https://a.example/news.rss", "http://127.0.0.1/rss", "ftp://a.example/rss"];
-    const found = addressesToTry("https://a.example", links, new Set(["https://a.example/rss.xml"]));
+    const found = addressesToTry("https://a.example", links, null, new Set(["https://a.example/rss.xml"]));
     expect(found[0]).toEqual({ url: "https://a.example/feed", method: "link" });
     expect(found[1]).toEqual({ url: "https://a.example/news.rss", method: "link" });
     const paths = found.filter((a) => a.method === "path").map((a) => a.url);
@@ -58,6 +58,24 @@ describe("addressesToTry", () => {
     expect(paths).toHaveLength(COMMON_PATHS.length - 2);
     expect(found.at(-1)).toEqual({ url: googleNewsUrl("https://a.example"), method: "google" });
     expect(found.some((a) => a.url.includes("127.0.0.1") || a.url.startsWith("ftp:"))).toBe(false);
+  });
+});
+
+describe("movedAddress", () => {
+  it("puts a moved feed's path on the publisher's site", () => {
+    expect(movedAddress("https://old-cdn.example/en-us/status/feed/?x=1", "https://status.example")).toBe("https://status.example/en-us/status/feed/?x=1");
+  });
+  it("is null for a feed on the site already or a Google News search", () => {
+    expect(movedAddress("https://a.example/rss", "https://a.example")).toBeNull();
+    expect(movedAddress("https://news.google.com/rss/search?q=site:a.example", "https://a.example")).toBeNull();
+  });
+  it("is tried first among the paths", () => {
+    const found = addressesToTry("https://a.example", ["https://a.example/feed"], "https://a.example/status/feed/", new Set());
+    expect(found.slice(0, 3)).toEqual([
+      { url: "https://a.example/feed", method: "link" },
+      { url: "https://a.example/status/feed/", method: "path" },
+      { url: "https://a.example/rss", method: "path" },
+    ]);
   });
 });
 

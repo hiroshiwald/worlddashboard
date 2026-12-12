@@ -89,12 +89,22 @@ export function feedLinksIn(html: string, base: string): string[] {
   return resolved.filter((u): u is URL => u !== null).map((u) => u.href);
 }
 
+/** Pure. The feed's own path on the publisher's site when the feed's host is
+ * another one (a mirror, or a retired host such as Azure's old CDN); null
+ * when the feed is on the site already or is a Google News search. */
+export function movedAddress(feedUrl: string, site: string): string | null {
+  const feed = parseUrl(feedUrl);
+  if (feed === null || feed.hostname === "news.google.com" || feed.origin === site) return null;
+  return new URL(feed.pathname + feed.search, site).href;
+}
+
 /** Pure. The addresses to try, in search order, without duplicates, without
  * the excluded ones (the current address, rejected ones, other feeds' ones),
  * and only public http(s) addresses. */
-export function addressesToTry(site: string, pageLinks: string[], exclude: Set<string>): Address[] {
+export function addressesToTry(site: string, pageLinks: string[], moved: string | null, exclude: Set<string>): Address[] {
   const all: Address[] = [
     ...pageLinks.map((url) => ({ url, method: "link" as const })),
+    ...[moved].filter((url): url is string => url !== null).map((url) => ({ url, method: "path" as const })),
     ...COMMON_PATHS.map((p) => ({ url: new URL(p, site).href, method: "path" as const })),
     { url: googleNewsUrl(site), method: "google" as const },
   ];
@@ -152,7 +162,7 @@ export async function searchFeed(source: SourceMeta, exclude: Set<string>): Prom
   const site = siteOf(source);
   if (site === null) return { found: [], note: "The feed's address names no site to search." };
   const home = await fetchHomePage(site);
-  const addresses = addressesToTry(site, feedLinksIn(home.html ?? "", site), exclude);
+  const addresses = addressesToTry(site, feedLinksIn(home.html ?? "", site), movedAddress(source.url, site), exclude);
   const checked = await Promise.all(addresses.map((a) => checkAddress(source, a)));
   const found = checked.filter((c): c is FeedCandidate => c !== null);
   if (found.length > 0) {

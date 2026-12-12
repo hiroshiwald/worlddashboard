@@ -697,6 +697,7 @@
     "tier": "Tier 1 - Wire Service",
     "url": "https://feedx.net/rss/ap.xml",
     "altUrl": "https://rsshub.app/apnews/topics/apf-topnews",
+    "site": "https://apnews.com",
     "notes": "AP top news wire feed",
     "status": "live"
   },
@@ -2076,6 +2077,7 @@
     "type": "RSS",
     "tier": "Tier 3 - Specialized",
     "url": "https://azurestatuscdn.azureedge.net/en-us/status/feed/",
+    "site": "https://azure.status.microsoft",
     "notes": "Azure cloud outage feed (direct RSS)",
     "status": "live"
   },
