@@ -1,8 +1,11 @@
 import { searchFeed, type SearchResult } from "@/lib/feed-discovery";
+import { isFetchableFeed } from "@/lib/feed-fetcher";
 import type { SourceMeta } from "@/lib/types";
 import type { Sql } from "./db";
 import { loadCandidates, saveSearch } from "./feed-repair";
 import { loadFeedStatus, type FeedStatus } from "./feed-status";
+import { loadSources } from "./run-ingest";
+import { getSettings } from "./settings";
 
 // One run of the replacement search: the daily job (/api/feed-repair/cron)
 // and the admin's Search button (/api/feed-repair) both call runRepairSearch.
@@ -91,4 +94,13 @@ export async function runRepairSearch(sql: Sql, deps: SearchDeps): Promise<Searc
     withOffer: results.filter(Boolean).length,
     left: queue.length - results.length,
   };
+}
+
+/** The run of both routes, on the feeds in sources-data.json. Null when the
+ * operator paused activity: a paused site makes no feed fetch. */
+export async function searchNow(sql: Sql): Promise<SearchRun | null> {
+  const settings = await getSettings(sql);
+  if (settings.activity_paused === 1) return null;
+  const sources = loadSources().filter(isFetchableFeed);
+  return runRepairSearch(sql, { sources, clock: Date.now, deadline: Date.now() + SEARCH_BUDGET_MS });
 }

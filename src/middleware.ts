@@ -8,6 +8,7 @@ const GUARDED_POST = new Set([
   "/api/candidates",
   "/api/entities/combine",
   "/api/entities/separate",
+  "/api/feed-repair",
   "/api/signals",
 ]);
 const ENTITY_PATH = /^\/api\/entities\/[^/]+$/;

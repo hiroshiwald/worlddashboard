@@ -18,6 +18,7 @@ describe("isGuarded", () => {
     ["POST", "/api/signals"],
     ["POST", "/api/entities/combine"],
     ["POST", "/api/entities/separate"],
+    ["POST", "/api/feed-repair"],
     ["PATCH", "/api/entities/12"],
     ["POST", "/api/activity/"],
   ])("guards %s %s", (method, path) => {
@@ -34,6 +35,7 @@ describe("isGuarded", () => {
     ["POST", "/api/entities/12"],
     ["POST", "/api/tick"],
     ["POST", "/api/ingest"],
+    ["POST", "/api/feed-repair/cron"],
     ["POST", "/api/login"],
     ["POST", "/api/logout"],
     ["GET", "/api/session"],
