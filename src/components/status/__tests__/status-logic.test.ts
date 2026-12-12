@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { FeedStatus } from "@/lib/server/feed-status";
-import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, isQuiet, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
+import { ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent, reasonLine, visibleFeeds } from "../status-logic";
 
 function feed(over: Partial<FeedStatus>): FeedStatus {
   return {
     name: "Feed", category: "News", url: "https://f.example/rss", state: "ok",
     in7d: 0, in30d: 0, read30d: 0, lastArrivalAt: null, lastCheckedAt: null, lastOkAt: null, lastError: null, days: [],
+    hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
     ...over,
   };
 }
@@ -19,7 +20,7 @@ const feeds = [
 
 describe("countByState", () => {
   it("counts every state and the total", () => {
-    expect(countByState(feeds)).toEqual({ all: 4, broken: 1, failing: 1, unchecked: 1, ok: 1 });
+    expect(countByState(feeds)).toEqual({ all: 4, broken: 1, silent: 0, failing: 1, unchecked: 1, quiet: 0, off: 0, ok: 1 });
   });
 });
 
@@ -56,6 +57,12 @@ describe("reasonLine", () => {
     expect(reasonLine(feed({ state: "ok" }))).toBeNull();
     expect(reasonLine(feed({ state: "unchecked" }))).toBeNull();
   });
+  it("says when the last article came for silent and kept feeds, and that an off feed is not fetched", () => {
+    expect(reasonLine(feed({ state: "silent", lastArrivalAt: "2026-11-20T08:00:00Z" }))).toBe("No new article since Nov 20.");
+    expect(reasonLine(feed({ state: "silent" }))).toBe("No new article in 30 days.");
+    expect(reasonLine(feed({ state: "quiet" }))).toBe("Kept as it is. No new article in 30 days.");
+    expect(reasonLine(feed({ state: "off", lastError: "HTTP 404" }))).toBe("Turned off: not fetched.");
+  });
 });
 
 describe("ageLabel and emptyMessage", () => {
@@ -79,12 +86,9 @@ describe("ageLabel and emptyMessage", () => {
   });
 });
 
-describe("isQuiet", () => {
-  const now = "2026-12-11T12:00:00Z";
-  it("is true after 7 days without an arrival, or with none", () => {
-    expect(isQuiet(feed({ lastArrivalAt: "2026-12-04T11:59:00Z" }), now)).toBe(true);
-    expect(isQuiet(feed({ lastArrivalAt: null }), now)).toBe(true);
-    expect(isQuiet(feed({ lastArrivalAt: "2026-12-04T12:01:00Z" }), now)).toBe(false);
+describe("needsAction", () => {
+  it("is true for broken, silent and failing feeds only", () => {
+    expect(["broken", "silent", "failing", "unchecked", "quiet", "off", "ok"].filter((s) => needsAction(s as FeedStatus["state"]))).toEqual(["broken", "silent", "failing"]);
   });
 });
 

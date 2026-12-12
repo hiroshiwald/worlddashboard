@@ -1,5 +1,6 @@
 import type { FeedDiagnostic } from "@/lib/types";
 import type { Sql, SqlRow } from "./db";
+import { loadCandidates, loadFeedRepairs, type FeedCandidate, type FeedRepair, type Hold } from "./feed-repair";
 
 // The Status tab: per feed, the fetch results of each ingest run (one row per
 // feed per UTC day in feed_checks_daily), the articles that arrived, and the
@@ -9,9 +10,14 @@ export const STATUS_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A feed with no successful fetch in this time before its last check is broken. */
 export const BROKEN_AFTER_MS = DAY_MS;
+/** A feed with no new article in this time before its last check is silent. */
+export const SILENT_AFTER_MS = 7 * DAY_MS;
 const MAX_LINK_LENGTH = 8192;
 
-export type FeedState = "broken" | "failing" | "unchecked" | "ok";
+/** broken: fetches fail. silent: fetches work, but no new article in 7 days.
+ * failing: the last fetch failed, one in the day before worked. quiet: silent,
+ * and the admin kept it. off: the admin turned it off; it is not fetched. */
+export type FeedState = "broken" | "silent" | "failing" | "unchecked" | "quiet" | "off" | "ok";
 
 export interface FeedCheck {
   sourceName: string;
@@ -40,9 +46,18 @@ export interface FeedStatus extends FeedSourceRef {
   lastArrivalAt: string | null;
   lastCheckedAt: string | null;
   lastOkAt: string | null;
-  /** The newest fetch error; null when the state is ok or unchecked. */
+  /** The newest fetch error; null unless the state is broken or failing. */
   lastError: string | null;
   days: FeedDay[]; // STATUS_DAYS entries, oldest first
+  hold: Hold | null;
+  /** True when `url` is an address the admin approved. */
+  replaced: boolean;
+  /** The admin's last decision on this feed. */
+  decidedAt: string | null;
+  searchedAt: string | null;
+  searchNote: string | null;
+  /** The best working address that a search offers; null when none. */
+  candidate: FeedCandidate | null;
 }
 
 export interface FeedStatusReport {
@@ -129,13 +144,34 @@ export function chartDays(now: Date): string[] {
   return days;
 }
 
-/** Pure. Broken: no success in BROKEN_AFTER_MS before the last check.
- * Both times come from the last check, so a stopped ingest makes no feed broken. */
-export function classifyFeed(lastCheckedAt: number | null, lastOkAt: number | null): FeedState {
+/** Pure. The state of the fetches alone. Broken: no success in BROKEN_AFTER_MS
+ * before the last check. Both times come from the last check, so a stopped
+ * ingest makes no feed broken. */
+export function classifyFetch(lastCheckedAt: number | null, lastOkAt: number | null): FeedState {
   if (lastCheckedAt === null) return "unchecked";
   if (lastOkAt !== null && lastOkAt >= lastCheckedAt) return "ok";
   if (lastOkAt !== null && lastCheckedAt - lastOkAt < BROKEN_AFTER_MS) return "failing";
   return "broken";
+}
+
+export interface FeedTimes {
+  lastChecked: number | null;
+  lastOk: number | null;
+  lastArrival: number | null;
+}
+
+/** Pure. A feed whose fetches work but that added no article in
+ * SILENT_AFTER_MS before its last check is silent, or quiet if the admin kept
+ * it. Measured from the last check, so a stopped ingest makes no feed silent. */
+export function classifyFeed(times: FeedTimes, hold: Hold | null): FeedState {
+  if (hold === "off") return "off";
+  const fetchState = classifyFetch(times.lastChecked, times.lastOk);
+  if (fetchState === "unchecked" || fetchState === "broken") return fetchState;
+  const lastChecked = times.lastChecked ?? 0;
+  const silent = times.lastArrival === null || lastChecked - times.lastArrival >= SILENT_AFTER_MS;
+  if (!silent) return fetchState;
+  if (hold === "kept") return "quiet";
+  return "silent";
 }
 
 interface Tally {
@@ -210,11 +246,18 @@ function isoOrNull(ms: number | null): string | null {
   return new Date(ms).toISOString();
 }
 
-function toStatus(feed: FeedSourceRef, t: Tally, days: string[]): FeedStatus {
-  const state = classifyFeed(t.lastChecked, t.lastOk);
+export interface RepairInfo {
+  repair: FeedRepair | undefined;
+  candidate: FeedCandidate | undefined;
+}
+
+function toStatus(feed: FeedSourceRef, t: Tally, days: string[], info: RepairInfo): FeedStatus {
+  const { repair, candidate } = info;
+  const state = classifyFeed(t, repair?.hold ?? null);
   const failed = state === "broken" || state === "failing";
   return {
     ...feed,
+    url: repair?.url ?? feed.url,
     state,
     in7d: t.in7d,
     in30d: t.in30d,
@@ -227,17 +270,34 @@ function toStatus(feed: FeedSourceRef, t: Tally, days: string[]): FeedStatus {
       const c = t.checks.get(day);
       return { day, arrived: t.arrived.get(day) ?? 0, checks: c?.checks ?? 0, failures: c?.failures ?? 0 };
     }),
+    hold: repair?.hold ?? null,
+    replaced: typeof repair?.url === "string",
+    decidedAt: repair?.decidedAt ?? null,
+    searchedAt: repair?.searchedAt ?? null,
+    searchNote: repair?.searchNote ?? null,
+    candidate: candidate ?? null,
   };
+}
+
+export interface StatusRows {
+  articles: SqlRow[];
+  checks: SqlRow[];
+  repairs: Map<string, FeedRepair>;
+  /** Per feed, the working addresses on offer, best first. */
+  offered: Map<string, FeedCandidate[]>;
 }
 
 /** Pure. One status per feed, in the order of `feeds`. Rows of sources that
  * are not in `feeds` are ignored. */
-export function buildFeedStatus(feeds: FeedSourceRef[], articleRows: SqlRow[], checkRows: SqlRow[], now: Date): FeedStatus[] {
+export function buildFeedStatus(feeds: FeedSourceRef[], rows: StatusRows, now: Date): FeedStatus[] {
   const tallies = new Map(feeds.map((f) => [f.name, newTally()]));
-  addArticleRows(tallies, articleRows);
-  addCheckRows(tallies, checkRows);
+  addArticleRows(tallies, rows.articles);
+  addCheckRows(tallies, rows.checks);
   const days = chartDays(now);
-  return feeds.map((f) => toStatus(f, tallies.get(f.name)!, days));
+  return feeds.map((f) => {
+    const info = { repair: rows.repairs.get(f.name), candidate: rows.offered.get(f.name)?.[0] };
+    return toStatus(f, tallies.get(f.name)!, days, info);
+  });
 }
 
 export async function loadFeedStatus(sql: Sql, feeds: FeedSourceRef[], now: Date): Promise<FeedStatusReport> {
@@ -259,7 +319,9 @@ export async function loadFeedStatus(sql: Sql, feeds: FeedSourceRef[], now: Date
       last_checked_at, last_ok_at, last_error
     FROM feed_checks_daily
   `;
-  const statuses = buildFeedStatus(feeds, articleRows, checkRows, now);
+  const [repairs, candidates] = await Promise.all([loadFeedRepairs(sql), loadCandidates(sql)]);
+  const rows = { articles: articleRows, checks: checkRows, repairs, offered: candidates.offered };
+  const statuses = buildFeedStatus(feeds, rows, now);
   const lastRun = statuses.reduce<number | null>((acc, s) => later(acc, toMs(s.lastCheckedAt)), null);
   return { now: at, lastRunAt: isoOrNull(lastRun), feeds: statuses };
 }

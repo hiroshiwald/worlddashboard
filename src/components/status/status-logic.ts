@@ -7,26 +7,22 @@ export interface Sort {
   desc: boolean;
 }
 
-export const STATE_ORDER: FeedState[] = ["broken", "failing", "unchecked", "ok"];
+export const STATE_ORDER: FeedState[] = ["broken", "silent", "failing", "unchecked", "quiet", "off", "ok"];
 export const STATE_LABEL: Record<FeedState, string> = {
   broken: "Broken",
+  silent: "No new articles",
   failing: "Failing",
   unchecked: "No checks yet",
+  quiet: "Quiet, kept",
+  off: "Off",
   ok: "OK",
 };
 /** A collection run is due every 30 minutes (.github/workflows/ingest.yml). */
 export const STALE_RUN_MS = 60 * 60 * 1000;
-/** The fetcher keeps items of the last 7 days (feed-fetcher.ts). */
-export const QUIET_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** Pure. True when no article arrived in QUIET_AFTER_MS before `now`. */
-export function isQuiet(feed: FeedStatus, now: string): boolean {
-  if (feed.lastArrivalAt === null) return true;
-  return Date.parse(now) - Date.parse(feed.lastArrivalAt) > QUIET_AFTER_MS;
-}
 
 export function countByState(feeds: FeedStatus[]): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: feeds.length, broken: 0, failing: 0, unchecked: 0, ok: 0 };
+  const counts = { all: feeds.length } as Record<StateFilter, number>;
+  for (const state of STATE_ORDER) counts[state] = 0;
   for (const f of feeds) counts[f.state] += 1;
   return counts;
 }
@@ -83,13 +79,26 @@ export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+function noArticlesSince(feed: FeedStatus): string {
+  if (feed.lastArrivalAt === null) return "No new article in 30 days.";
+  return `No new article since ${shortDate(feed.lastArrivalAt)}.`;
+}
+
 /** Pure. The second line of the status cell; null for a healthy or unchecked feed. */
 export function reasonLine(feed: FeedStatus): string | null {
   const error = feed.lastError ?? "Unknown error";
   if (feed.state === "failing") return `Last fetch failed: ${error}`;
+  if (feed.state === "silent") return noArticlesSince(feed);
+  if (feed.state === "quiet") return `Kept as it is. ${noArticlesSince(feed)}`;
+  if (feed.state === "off") return "Turned off: not fetched.";
   if (feed.state !== "broken") return null;
   if (feed.lastOkAt === null) return `No successful fetch on record. ${error}`;
   return `No successful fetch since ${shortDate(feed.lastOkAt)}. ${error}`;
+}
+
+/** Pure. True for the states that need the admin to act. */
+export function needsAction(state: FeedState): boolean {
+  return state === "broken" || state === "silent" || state === "failing";
 }
 
 /** Pure. The share of the 30-day arrivals that a visitor opened, or null with no arrivals. */

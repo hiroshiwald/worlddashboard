@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { FeedDay, FeedState, FeedStatus, FeedStatusReport } from "@/lib/server/feed-status";
 import { useFeedStatus } from "@/hooks/useFeedStatus";
 import {
-  STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, isQuiet, nextSort, readPercent,
+  STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent,
   reasonLine, visibleFeeds, type Sort, type SortKey, type StateFilter,
 } from "./status-logic";
 
@@ -17,8 +17,11 @@ export interface StatusTabProps {
 
 const DOT: Record<FeedState, string> = {
   broken: "bg-red-500",
+  silent: "bg-red-500",
   failing: "bg-amber-500",
   unchecked: "bg-gray-400",
+  quiet: "bg-gray-400",
+  off: "bg-gray-400",
   ok: "bg-emerald-500",
 };
 
@@ -95,6 +98,11 @@ function DayBars({ days, dark }: { days: FeedDay[]; dark: boolean }) {
   );
 }
 
+function reasonTone(state: FeedState, dark: boolean): string {
+  if (!needsAction(state)) return muted(dark);
+  return dark ? "text-red-300" : "text-red-700";
+}
+
 function StateCell({ feed, dark }: { feed: FeedStatus; dark: boolean }) {
   const reason = reasonLine(feed);
   return (
@@ -103,7 +111,7 @@ function StateCell({ feed, dark }: { feed: FeedStatus; dark: boolean }) {
         <span aria-hidden className={`h-2 w-2 rounded-full ${DOT[feed.state]}`} />
         {STATE_LABEL[feed.state]}
       </span>
-      {reason !== null && <p className={`mt-0.5 max-w-xs text-xs ${dark ? "text-red-300" : "text-red-700"}`}>{reason}</p>}
+      {reason !== null && <p className={`mt-0.5 max-w-xs text-xs ${reasonTone(feed.state, dark)}`}>{reason}</p>}
     </td>
   );
 }
@@ -111,8 +119,6 @@ function StateCell({ feed, dark }: { feed: FeedStatus; dark: boolean }) {
 function FeedRowView({ feed, now, dark }: { feed: FeedStatus; now: string; dark: boolean }) {
   const pct = readPercent(feed);
   const num = "px-3 py-2 text-right align-top tabular-nums";
-  let arrivalTone = muted(dark);
-  if (isQuiet(feed, now)) arrivalTone = dark ? "text-amber-400" : "text-amber-700";
   return (
     <tr className={dark ? "border-b border-slate-800" : "border-b border-gray-100"}>
       <td className="px-3 py-2 align-top">
@@ -120,7 +126,7 @@ function FeedRowView({ feed, now, dark }: { feed: FeedStatus; now: string; dark:
         <p className={`text-xs ${muted(dark)}`}>{feed.category}</p>
       </td>
       <StateCell feed={feed} dark={dark} />
-      <td className={`px-3 py-2 align-top whitespace-nowrap ${arrivalTone}`}>
+      <td className={`px-3 py-2 align-top whitespace-nowrap ${muted(dark)}`}>
         {feed.lastArrivalAt === null ? "None in 30 days" : ageLabel(feed.lastArrivalAt, now)}
       </td>
       <td className="px-3 py-2 align-top"><DayBars days={feed.days} dark={dark} /></td>
@@ -191,7 +197,7 @@ export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabP
       <RunLine report={load.report} dark={dark} />
       <StateChips counts={counts} filter={filter} onFilter={setFilter} dark={dark} />
       <p className={`text-xs ${muted(dark)}`}>
-        Bars: new articles per day for the last 30 days (UTC), on each feed&apos;s own scale. Red mark: every fetch failed that day. Amber mark: some fetches failed. Last arrival in amber: no new article for 7 days. Read: articles opened from this dashboard.
+        Bars: new articles per day for the last 30 days (UTC), on each feed&apos;s own scale. Red mark: every fetch failed that day. Amber mark: some fetches failed. No new articles: none arrived for 7 days. Read: articles opened from this dashboard.
       </p>
       <div className={`overflow-x-auto rounded-lg border ${dark ? "border-slate-800 bg-slate-900" : "border-gray-200 bg-white"}`}>
         <table className="w-full min-w-[860px] text-sm">

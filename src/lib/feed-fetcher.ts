@@ -215,7 +215,7 @@ function quietOutcome(xml: string): PhaseOutcome | null {
 
 // ─── Fetch with relay fallback + caching ───
 
-const FETCH_HEADERS: Record<string, string> = {
+export const FETCH_HEADERS: Record<string, string> = {
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
   Accept: "application/rss+xml, application/xml, text/xml, */*",
@@ -314,12 +314,14 @@ async function fetchSingleFeed(
 }
 
 // ─── Phase outcome type for fetch decomposition ───
-type PhaseOutcome =
+export type PhaseOutcome =
   | { ok: true; items: FeedItem[] }
   | { ok: false; error?: string; errorType?: FeedErrorType; httpStatus?: number };
 
 // Phase 1: Direct fetch with single retry on 5xx/timeout — 5s timeout each.
-async function fetchDirect(source: SourceMeta): Promise<PhaseOutcome> {
+// Also checks a replacement address (feed-discovery.ts), so a feed that passes
+// there is read the same way here.
+export async function fetchDirect(source: SourceMeta): Promise<PhaseOutcome> {
   let error: string | undefined;
   let errorType: FeedErrorType | undefined;
   let httpStatus: number | undefined;

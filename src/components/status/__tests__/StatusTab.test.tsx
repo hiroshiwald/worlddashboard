@@ -11,6 +11,7 @@ function feed(over: Partial<FeedStatus>): FeedStatus {
     name: "Feed", category: "News", url: "https://f.example/rss", state: "ok",
     in7d: 3, in30d: 9, read30d: 1, lastArrivalAt: "2026-12-11T11:00:00.000Z", lastCheckedAt: NOW, lastOkAt: NOW,
     lastError: null, days: [{ day: "2026-12-11", arrived: 3, checks: 2, failures: 0 }],
+    hold: null, replaced: false, decidedAt: null, searchedAt: null, searchNote: null, candidate: null,
     ...over,
   };
 }

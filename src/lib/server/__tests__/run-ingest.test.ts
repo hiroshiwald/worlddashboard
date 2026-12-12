@@ -15,6 +15,10 @@ vi.mock("@/lib/server/signal-store", () => ({ persistSignals: vi.fn() }));
 vi.mock("@/lib/server/fame-sweep", () => ({ runFameSweep: vi.fn(), runCandidateFameSweep: vi.fn(), SWEEP_WALL_CLOCK_BUDGET_MS: 12000 }));
 vi.mock("@/lib/server/names", () => ({ wakeSnoozed: vi.fn() }));
 vi.mock("@/lib/server/feed-status", () => ({ recordFeedChecks: vi.fn() }));
+vi.mock("@/lib/server/feed-repair", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/feed-repair")>()),
+  loadFeedRepairs: vi.fn(),
+}));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
 const { getSql } = await import("@/lib/server/db");
@@ -26,6 +30,7 @@ const { persistSignals } = await import("@/lib/server/signal-store");
 const { runFameSweep, runCandidateFameSweep } = await import("@/lib/server/fame-sweep");
 const { wakeSnoozed } = await import("@/lib/server/names");
 const { recordFeedChecks } = await import("@/lib/server/feed-status");
+const { loadFeedRepairs } = await import("@/lib/server/feed-repair");
 const { runIngest } = await import("../run-ingest");
 
 const FAKE_SETTINGS = { surprise_k: 3, dismiss_cooldown_hours: 72, brief_max_blocks: 10, warmup_days: 7, llm_monthly_budget_usd: 5, activity_paused: 0, activity_paused_since: 0 };
@@ -54,6 +59,35 @@ beforeEach(() => {
   vi.mocked(runCandidateFameSweep).mockReset().mockResolvedValue({ checked: 2, succeeded: 2, failed: 0, failureReasons: {} });
   vi.mocked(wakeSnoozed).mockResolvedValue(0);
   vi.mocked(recordFeedChecks).mockReset().mockResolvedValue(0);
+  vi.mocked(loadFeedRepairs).mockReset().mockResolvedValue(new Map());
+});
+
+describe("runIngest: load-feed-repairs stage", () => {
+  const REPAIR = { hold: null, searchedAt: null, searchNote: null, decidedAt: "2026-12-12T00:00:00.000Z" };
+
+  it("fetches the address the admin approved and skips a feed turned off", async () => {
+    const all = (await import("../run-ingest")).loadSources();
+    const [first, second] = all;
+    vi.mocked(loadFeedRepairs).mockResolvedValue(new Map([
+      [first.name, { ...REPAIR, url: "https://new.example/rss" }],
+      [second.name, { ...REPAIR, url: null, hold: "off" as const }],
+    ]));
+    await runIngest();
+    const fetched = vi.mocked(fetchAllFeeds).mock.lastCall![0];
+    expect(fetched).toHaveLength(all.length - 1);
+    expect(fetched[0]).toMatchObject({ name: first.name, url: "https://new.example/rss" });
+    expect(fetched.some((s) => s.name === second.name)).toBe(false);
+  });
+
+  it("a failure logs loudly and fetches the addresses in sources-data.json", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(loadFeedRepairs).mockRejectedValue(new Error('relation "feed_repairs" does not exist'));
+    const result = await runIngest();
+    expect(result.status).toBe(200);
+    expect(vi.mocked(fetchAllFeeds).mock.lastCall![0]).toEqual((await import("../run-ingest")).loadSources());
+    expect(error.mock.calls[0][0]).toMatch(/load-feed-repairs/);
+    error.mockRestore();
+  });
 });
 
 describe("runIngest: record-feed-checks stage", () => {

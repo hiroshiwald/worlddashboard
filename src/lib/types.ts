@@ -28,6 +28,9 @@ export interface SourceMeta {
   url: string;
   type: string;
   altUrl?: string;
+  /** The publisher's home page, when the feed address is on another site
+   * (a mirror or a retired host). The replacement search starts there. */
+  site?: string;
 }
 
 export type FeedErrorType =

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  BROKEN_AFTER_MS, STATUS_DAYS, buildFeedStatus, chartDays, classifyFeed, parseReadLink, toFeedChecks,
+  BROKEN_AFTER_MS, SILENT_AFTER_MS, STATUS_DAYS, buildFeedStatus, chartDays, classifyFeed, classifyFetch, parseReadLink, toFeedChecks,
 } from "../feed-status";
 import type { FeedDiagnostic } from "../../types";
 import sourcesData from "../../sources-data.json";
@@ -37,16 +37,44 @@ describe("toFeedChecks", () => {
   });
 });
 
-describe("classifyFeed", () => {
+describe("classifyFetch", () => {
   const t = 1_000_000_000_000;
-  it("is unchecked with no check", () => expect(classifyFeed(null, null)).toBe("unchecked"));
-  it("is ok when the last check succeeded", () => expect(classifyFeed(t, t)).toBe("ok"));
+  it("is unchecked with no check", () => expect(classifyFetch(null, null)).toBe("unchecked"));
+  it("is ok when the last check succeeded", () => expect(classifyFetch(t, t)).toBe("ok"));
   it("is failing when a success is less than a day before the last check", () => {
-    expect(classifyFeed(t, t - BROKEN_AFTER_MS + 1)).toBe("failing");
+    expect(classifyFetch(t, t - BROKEN_AFTER_MS + 1)).toBe("failing");
   });
   it("is broken at a day without success, or with no success at all", () => {
-    expect(classifyFeed(t, t - BROKEN_AFTER_MS)).toBe("broken");
-    expect(classifyFeed(t, null)).toBe("broken");
+    expect(classifyFetch(t, t - BROKEN_AFTER_MS)).toBe("broken");
+    expect(classifyFetch(t, null)).toBe("broken");
+  });
+});
+
+describe("classifyFeed", () => {
+  const t = 1_000_000_000_000;
+  const recent = t - SILENT_AFTER_MS + 1;
+  const old = t - SILENT_AFTER_MS;
+  it("is ok or failing while articles arrive", () => {
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: recent }, null)).toBe("ok");
+    expect(classifyFeed({ lastChecked: t, lastOk: t - 1, lastArrival: recent }, null)).toBe("failing");
+  });
+  it("is silent when fetches work but no article arrived in 7 days before the last check", () => {
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: old }, null)).toBe("silent");
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: null }, null)).toBe("silent");
+    expect(classifyFeed({ lastChecked: t, lastOk: t - 1, lastArrival: null }, null)).toBe("silent");
+  });
+  it("is quiet when the admin kept a silent feed, and keeps the fetch state otherwise", () => {
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: old }, "kept")).toBe("quiet");
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: recent }, "kept")).toBe("ok");
+    expect(classifyFeed({ lastChecked: t, lastOk: null, lastArrival: null }, "kept")).toBe("broken");
+  });
+  it("is broken or unchecked before any arrival rule", () => {
+    expect(classifyFeed({ lastChecked: t, lastOk: null, lastArrival: recent }, null)).toBe("broken");
+    expect(classifyFeed({ lastChecked: null, lastOk: null, lastArrival: recent }, null)).toBe("unchecked");
+  });
+  it("is off when the admin turned it off, whatever the fetches say", () => {
+    expect(classifyFeed({ lastChecked: t, lastOk: t, lastArrival: recent }, "off")).toBe("off");
+    expect(classifyFeed({ lastChecked: null, lastOk: null, lastArrival: null }, "off")).toBe("off");
   });
 });
 
@@ -93,7 +121,8 @@ describe("buildFeedStatus", () => {
     { source_name: "Bad", day: "2026-12-02", checks: 40, failures: 10, last_checked_at: "2026-12-02T23:37:00Z", last_ok_at: "2026-12-02T08:07:00Z", last_error: "HTTP 500" },
     { source_name: "Bad", day: "2026-12-11", checks: 20, failures: 20, last_checked_at: "2026-12-11T11:37:00Z", last_ok_at: null, last_error: "HTTP 403" },
   ];
-  const [good, bad, fresh] = buildFeedStatus(feeds, articleRows, checkRows, now);
+  const none = { repairs: new Map(), offered: new Map() };
+  const [good, bad, fresh] = buildFeedStatus(feeds, { articles: articleRows, checks: checkRows, ...none }, now);
 
   it("sums arrivals and reads per feed and ignores sources not in the list", () => {
     expect(good).toMatchObject({ state: "ok", in7d: 5, in30d: 8, read30d: 3, lastArrivalAt: "2026-12-11T11:00:00.000Z", lastError: null });
@@ -111,6 +140,18 @@ describe("buildFeedStatus", () => {
   });
   it("fails loudly on an invalid timestamp", () => {
     const rows = [{ ...checkRows[0], last_checked_at: "not a date" }];
-    expect(() => buildFeedStatus(feeds, [], rows, now)).toThrow(/invalid timestamp/);
+    expect(() => buildFeedStatus(feeds, { articles: [], checks: rows, ...none }, now)).toThrow(/invalid timestamp/);
+  });
+  it("carries the repair: the approved address, the hold, the search and the best offer", () => {
+    const offer = { url: "https://bad.example/feed", method: "link" as const, itemsIn7d: 4, newestItemAt: "2026-12-11T10:00:00.000Z", titles: ["T"] };
+    const repairs = new Map([
+      ["Good", { url: "https://good.example/new", hold: null, searchedAt: null, searchNote: null, decidedAt: "2026-12-10T00:00:00.000Z" }],
+      ["Bad", { url: null, hold: "kept" as const, searchedAt: "2026-12-11T05:00:00.000Z", searchNote: "Found 1.", decidedAt: null }],
+    ]);
+    const rows = { articles: articleRows, checks: checkRows, repairs, offered: new Map([["Bad", [offer]]]) };
+    const [g, b, n] = buildFeedStatus(feeds, rows, now);
+    expect(g).toMatchObject({ url: "https://good.example/new", replaced: true, decidedAt: "2026-12-10T00:00:00.000Z", candidate: null, hold: null });
+    expect(b).toMatchObject({ url: "https://bad.example/rss", replaced: false, hold: "kept", state: "broken", searchNote: "Found 1.", candidate: offer });
+    expect(n).toMatchObject({ replaced: false, hold: null, searchedAt: null, searchNote: null, candidate: null });
   });
 });

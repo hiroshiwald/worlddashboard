@@ -8,7 +8,8 @@ export type FeedStatusLoad =
   | { status: "error"; message: string }
   | { status: "ready"; report: FeedStatusReport };
 
-const STATES: FeedState[] = ["broken", "failing", "unchecked", "ok"];
+const STATES: FeedState[] = ["broken", "silent", "failing", "unchecked", "quiet", "off", "ok"];
+const HOLDS = [null, "kept", "off"];
 
 function isTime(value: unknown): boolean {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
@@ -29,12 +30,29 @@ function isDay(value: unknown): boolean {
   return typeof d.day === "string" && isNumbers([d.arrived, d.checks, d.failures]);
 }
 
+function isCandidate(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== "object") return false;
+  const c = value as Record<string, unknown>;
+  if (typeof c.url !== "string" || typeof c.method !== "string") return false;
+  if (!isNumbers([c.itemsIn7d]) || !isTime(c.newestItemAt)) return false;
+  return Array.isArray(c.titles) && c.titles.every((t) => typeof t === "string");
+}
+
+function isRepair(f: Record<string, unknown>): boolean {
+  if (!HOLDS.includes(f.hold as string | null) || typeof f.replaced !== "boolean") return false;
+  if (![f.decidedAt, f.searchedAt].every(isTimeOrNull)) return false;
+  if (f.searchNote !== null && typeof f.searchNote !== "string") return false;
+  return isCandidate(f.candidate);
+}
+
 function isFeed(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const f = value as Record<string, unknown>;
   if (typeof f.name !== "string" || !STATES.includes(f.state as FeedState)) return false;
   if (!isNumbers([f.in7d, f.in30d, f.read30d])) return false;
   if (![f.lastArrivalAt, f.lastCheckedAt, f.lastOkAt].every(isTimeOrNull)) return false;
+  if (!isRepair(f)) return false;
   return Array.isArray(f.days) && f.days.every(isDay);
 }
 

@@ -1,0 +1,91 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { addressesToTry, feedLinksIn, googleNewsUrl, searchFeed, siteOf, COMMON_PATHS } from "../feed-discovery";
+import type { SourceMeta } from "../types";
+
+const source: SourceMeta = { name: "A", category: "News", tier: "1", url: "https://a.example/old.xml", type: "RSS" };
+
+function rss(title: string): Response {
+  const item = `<item><title>${title}</title><link>https://a.example/${encodeURIComponent(title)}</link><pubDate>${new Date().toUTCString()}</pubDate></item>`;
+  return new Response(`<rss><channel>${item}</channel></rss>`, { status: 200 });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("siteOf", () => {
+  it("uses the source's site, then the site a Google News search names, then the feed's origin", () => {
+    expect(siteOf({ ...source, site: "https://apnews.com/hub/x" })).toBe("https://apnews.com");
+    expect(siteOf({ ...source, url: "https://news.google.com/rss/search?q=when:24h+site:reuters.com&hl=en" })).toBe("https://reuters.com");
+    expect(siteOf(source)).toBe("https://a.example");
+  });
+  it("is null when nothing names a site", () => {
+    expect(siteOf({ ...source, url: "https://news.google.com/rss/search?q=ceasefire" })).toBeNull();
+    expect(siteOf({ ...source, url: "not a url" })).toBeNull();
+  });
+});
+
+describe("googleNewsUrl", () => {
+  it("searches the site without its www prefix", () => {
+    expect(googleNewsUrl("https://www.spiegel.de")).toBe("https://news.google.com/rss/search?q=site:spiegel.de&hl=en-US&gl=US&ceid=US:en");
+  });
+});
+
+describe("feedLinksIn", () => {
+  it("lists declared RSS and Atom links first, then feed-like page links, resolved against the site", () => {
+    const html = `<a href="/about">About</a><a href="/world/rss.xml">RSS</a>
+      <link rel="stylesheet" href="/x.css"><link type='application/atom+xml' rel='alternate' href='/atom'>
+      <link rel="alternate" type="application/rss+xml" href="https://a.example/feed?x=1&amp;y=2">`;
+    expect(feedLinksIn(html, "https://a.example")).toEqual([
+      "https://a.example/atom",
+      "https://a.example/feed?x=1&y=2",
+      "https://a.example/world/rss.xml",
+    ]);
+  });
+  it("keeps at most six links of each kind", () => {
+    const html = Array.from({ length: 9 }, (_, i) => `<a href="/rss/${i}">x</a>`).join("");
+    expect(feedLinksIn(html, "https://a.example")).toHaveLength(6);
+  });
+});
+
+describe("addressesToTry", () => {
+  it("tries page links, then the usual paths, then Google News, without duplicates or excluded addresses", () => {
+    const links = ["https://a.example/feed", "https://a.example/news.rss", "http://127.0.0.1/rss", "ftp://a.example/rss"];
+    const found = addressesToTry("https://a.example", links, new Set(["https://a.example/rss.xml"]));
+    expect(found[0]).toEqual({ url: "https://a.example/feed", method: "link" });
+    expect(found[1]).toEqual({ url: "https://a.example/news.rss", method: "link" });
+    const paths = found.filter((a) => a.method === "path").map((a) => a.url);
+    expect(paths).not.toContain("https://a.example/feed"); // already a page link
+    expect(paths).not.toContain("https://a.example/rss.xml"); // excluded
+    expect(paths).toHaveLength(COMMON_PATHS.length - 2);
+    expect(found.at(-1)).toEqual({ url: googleNewsUrl("https://a.example"), method: "google" });
+    expect(found.some((a) => a.url.includes("127.0.0.1") || a.url.startsWith("ftp:"))).toBe(false);
+  });
+});
+
+describe("searchFeed", () => {
+  it("offers each address that gives a recent article, with its titles", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "https://a.example") return new Response(`<link rel="alternate" type="application/rss+xml" href="/new.xml">`);
+      if (url === "https://a.example/new.xml") return rss("Ceasefire talks resume");
+      return new Response("missing", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await searchFeed(source, new Set([source.url]));
+    expect(result.found).toHaveLength(1);
+    expect(result.found[0]).toMatchObject({ url: "https://a.example/new.xml", method: "link", itemsIn7d: 1, titles: ["Ceasefire talks resume"] });
+    expect(result.note).toBe("Found 1 of 9 addresses working. The home page https://a.example loaded.");
+    expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain(source.url);
+  });
+  it("says what it tried when nothing works", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    const result = await searchFeed(source, new Set());
+    expect(result.found).toEqual([]);
+    expect(result.note).toBe("None of 8 addresses gave articles from the last 7 days. The home page https://a.example answered HTTP 503.");
+  });
+  it("searches nothing when the address names no site", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await searchFeed({ ...source, url: "https://news.google.com/rss/search?q=x" }, new Set());
+    expect(result).toEqual({ found: [], note: "The feed's address names no site to search." });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
