@@ -272,11 +272,13 @@ describe("addActorCandidate", () => {
     expect(addActorCandidate(candidates, null)).toBe(candidates);
   });
 
-  it("adds the actor at dictionary trust and keeps one entry per name", () => {
+  it("moves a candidate that already names the actor to the dictionary layer and keeps its type", () => {
     const llm: Candidate = { display: "Hugging Face", norm: "hugging face", typeHint: "company", layer: "llm", prominence: "known", wiki: "Hugging Face" };
-    const result = addActorCandidate([llm], "Hugging Face");
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ norm: "hugging face", layer: "dictionary", wiki: "Hugging Face" });
+    const other: Candidate = { display: "Amazon S3", norm: "amazon s3", typeHint: "product", layer: "llm" };
+    expect(addActorCandidate([llm, other], "Hugging Face")).toEqual([{ ...llm, layer: "dictionary" }, other]);
+  });
+
+  it("adds an actor the text does not name as an organization", () => {
     expect(addActorCandidate([], "Sakana AI")).toEqual([{ display: "Sakana AI", norm: "sakana ai", typeHint: "organization", layer: "dictionary" }]);
   });
 });
