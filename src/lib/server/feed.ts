@@ -2,7 +2,7 @@ import type { Sql, SqlRow } from "./db";
 import { attachEntityRoles, type EntityRole } from "./entity-admin";
 import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
-import { buildCandidateMatcher, foldText, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
 import { sourceActor } from "../source-actor";
 
@@ -240,13 +240,47 @@ export interface TrackedName {
   row: SqlRow;
 }
 
-/** One entry per canonical name and per alias. A bare surname matches only
- * when it is listed as an alias; no surname is derived. */
+function wikiTitle(row: SqlRow): string | null {
+  return row.wiki_title == null ? null : String(row.wiki_title);
+}
+
+/** Folded canonical name -> wiki titles of the tracked entities that hold it. */
+function canonicalOwners(entityRows: SqlRow[]): Map<string, Set<string | null>> {
+  const owners = new Map<string, Set<string | null>>();
+  for (const row of entityRows) {
+    const name = foldText(String(row.canonical_name));
+    const wikis = owners.get(name) ?? new Set<string | null>();
+    wikis.add(wikiTitle(row));
+    owners.set(name, wikis);
+  }
+  return owners;
+}
+
+/** Pure. Text matching has no context, so an alias counts only when it
+ * carries the entity's own name (carriesOwnName) and is not another tracked
+ * entity's own name. A duplicate on the same Wikipedia page may share it
+ * ("Russian Federation" for Russia). Drops "The Answer" for Allen Iverson and
+ * "Amazon" for Amazon River; ingest still uses every alias. */
+export function isTextAlias(alias: string, row: SqlRow, owners: Map<string, Set<string | null>>): boolean {
+  const canonical = String(row.canonical_name);
+  if (!carriesOwnName(alias, canonical)) return false;
+  const folded = foldText(alias);
+  if (folded === foldText(canonical)) return true;
+  const holders = owners.get(folded);
+  if (holders === undefined) return true;
+  const wiki = wikiTitle(row);
+  return wiki !== null && holders.size === 1 && holders.has(wiki);
+}
+
+/** One entry per canonical name and per text alias (isTextAlias). A bare
+ * surname matches only when it is listed as an alias; no surname is derived. */
 export function buildTrackedMatcher(entityRows: SqlRow[]): CandidateMatcher<TrackedName> {
+  const owners = canonicalOwners(entityRows);
   const names: TrackedName[] = [];
   for (const row of entityRows) {
     const aliases = Array.isArray(row.aliases) ? (row.aliases as string[]) : [];
-    for (const name of [String(row.canonical_name), ...aliases]) {
+    const textAliases = aliases.filter((alias) => isTextAlias(alias, row, owners));
+    for (const name of [String(row.canonical_name), ...textAliases]) {
       names.push({ nameNorm: foldText(name), displayName: name, row });
     }
   }
@@ -419,7 +453,7 @@ function toMergeEntity(row: SqlRow): MergeEntity {
     name: String(row.canonical_name),
     type: String(row.type),
     aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
-    wikiTitle: row.wiki_title == null ? null : String(row.wiki_title),
+    wikiTitle: wikiTitle(row),
     notAliases: Array.isArray(row.not_aliases) ? row.not_aliases.map(String) : [],
     mentions: 0,
   };

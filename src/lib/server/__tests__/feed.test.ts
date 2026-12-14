@@ -242,6 +242,29 @@ describe("tracked entity matching", () => {
     const google = [entityRow("8", "Google"), entityRow("9", "Google Search", ["Google"])];
     expect(ids("AlphaFold Kinome: Mapping the internal wiring of the cell", google, { source_name: "Google DeepMind Blog" })).toEqual([]);
   });
+
+  it("does not match a nickname alias that lacks the entity's own name", () => {
+    expect(ids("Can Your Agent's Memory Find the Answer? Introducing recall-eval", [entityRow("1", "Allen Iverson", ["The Answer"])])).toEqual([]);
+    expect(ids("Post-quantum SSH on the Hub", [entityRow("2", "Boston", ["The Hub", "Boston, MA"])])).toEqual([]);
+  });
+
+  it("keeps an alias that carries the entity's own name", () => {
+    expect(ids("Iranian oil exports rise", [entityRow("1", "Iran", ["Iranian"])])).toEqual(["1"]);
+    expect(ids("Can the US reassure Japan?", [entityRow("2", "United States", ["the US"])])).toEqual(["2"]);
+  });
+
+  it("gives a name to the entity that holds it as its own name", () => {
+    const rows = [entityRow("1", "Amazon"), entityRow("2", "Amazon River", ["Amazon"])];
+    expect(ids("Petabyte-scale streaming copy from Amazon S3", rows)).toEqual(["1"]);
+  });
+
+  it("shares a name between duplicates on the same Wikipedia page", () => {
+    const rows = [
+      { ...entityRow("1", "Russia", ["Russian Federation"]), wiki_title: "Russia" },
+      { ...entityRow("2", "Russian Federation"), wiki_title: "Russia" },
+    ];
+    expect(ids("Russian Federation signs deal", rows)).toEqual(["1", "2"]);
+  });
 });
 
 describe("first-party actor matching", () => {

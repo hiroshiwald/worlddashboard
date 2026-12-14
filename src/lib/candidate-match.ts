@@ -56,6 +56,53 @@ export function publisherSuffix(title: string): string | null {
   return match[0].replace(/^\s[-–—|]\s/u, "").trim();
 }
 
+// Two words are one name when they start alike: "Iran"/"Iranian",
+// "Ukraine"/"Ukrainian", "Fed"/"Federal". Words under 3 letters and "the" do not count.
+const STEM_LENGTH = 5;
+const MIN_STEM_WORD = 3;
+
+function withoutArticle(name: string): string {
+  return foldText(name).trim().replace(/^the\s+/u, "");
+}
+
+function nameWords(name: string): string[] {
+  return foldText(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= MIN_STEM_WORD && word !== "the");
+}
+
+function sameStem(a: string, b: string): boolean {
+  const length = Math.min(STEM_LENGTH, a.length, b.length);
+  return a.slice(0, length) === b.slice(0, length);
+}
+
+/** Letters and digits only, without a leading "the": "the U.S." -> "us". */
+function letters(name: string): string {
+  return withoutArticle(name).replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function initials(name: string): string {
+  return withoutArticle(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== "")
+    .map((word) => word[0])
+    .join("");
+}
+
+/** True when an alias carries the canonical name itself: a shared word stem
+ * ("Trump", "Iranian"), the same letters ("the US" for "US"), or initials
+ * ("the US" for "United States", "General Motors" for "GM"). False for a
+ * nickname or another thing's name ("The Answer" for Allen Iverson). */
+export function carriesOwnName(alias: string, canonical: string): boolean {
+  const canonicalWords = nameWords(canonical);
+  if (nameWords(alias).some((word) => canonicalWords.some((other) => sameStem(word, other)))) return true;
+  const aliasLetters = letters(alias);
+  const canonicalLetters = letters(canonical);
+  if (aliasLetters.length < 2 || canonicalLetters.length < 2) return false;
+  if (aliasLetters === canonicalLetters) return true;
+  return aliasLetters === initials(canonical) || canonicalLetters === initials(alias);
+}
+
 /** Drops a match whose name sits inside a longer matched or excluded name
  * ("Daily News" inside "Hurriyet Daily News"). */
 function keepLongest<T>(found: { candidate: T; folded: string }[], exclude: Set<string>): T[] {
