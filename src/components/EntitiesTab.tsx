@@ -5,14 +5,18 @@ import { getThemeClasses } from "@/lib/theme";
 import { useEntitiesTab } from "@/hooks/useEntitiesTab";
 import { StatsStrip, ControlsRow, EntitiesTable, ErrorToast, SuccessToast } from "./entities";
 import NamesScreen from "./names/NamesScreen";
+import AiEmptyState from "./AiEmptyState";
+import type { Scope } from "@/lib/ai/scope";
 
 interface EntitiesTabProps {
+  scope: Scope;
   dark: boolean;
   onEntitySelect: (id: number) => void;
   onOpenMap: (focus: MapFocus) => void;
 }
 
 interface TrackedProps {
+  scope: Scope;
   dark: boolean;
   onEntitySelect: (id: number) => void;
   onOpenMap: (focus: MapFocus) => void;
@@ -22,7 +26,7 @@ function EmptyState({ dark, message }: { dark: boolean; message: string }) {
   return <p className={`text-sm ${dark ? "text-slate-400" : "text-gray-500"}`}>{message}</p>;
 }
 
-function TrackedBody({ dark, tab, onEntitySelect, onOpenMap }: TrackedProps & { tab: ReturnType<typeof useEntitiesTab> }) {
+function TrackedBody({ scope, dark, tab, onEntitySelect, onOpenMap }: TrackedProps & { tab: ReturnType<typeof useEntitiesTab> }) {
   const {
     q, setQ, status, setStatus, fame, setFame, fameChecked, setFameChecked, fameLocked, setFameLocked,
     sort, setSort, stats, entities, total, loading, busyIds, updateEntity,
@@ -44,9 +48,11 @@ function TrackedBody({ dark, tab, onEntitySelect, onOpenMap }: TrackedProps & { 
         setStatus={setStatus} setFame={setFame} setFameChecked={setFameChecked} setFameLocked={setFameLocked}
       />
       <ControlsRow q={q} setQ={setQ} status={status} setStatus={setStatus} fame={fame} setFame={setFame} t={t} />
-      {entities.length === 0 ? (
+      {entities.length === 0 && !isFiltered && scope === "ai" && <AiEmptyState subject="tracked entities named in AI articles" dark={dark} />}
+      {entities.length === 0 && (isFiltered || scope === "world") && (
         <EmptyState dark={dark} message={isFiltered ? "No entities match" : "No entities tracked yet"} />
-      ) : (
+      )}
+      {entities.length > 0 && (
         <EntitiesTable
           entities={entities} dark={dark} t={t} busyIds={busyIds} onPatch={updateEntity} onEntitySelect={onEntitySelect}
           onOpenMap={(id) => onOpenMap({ kind: "entity", id: String(id) })}
@@ -61,7 +67,7 @@ function TrackedBody({ dark, tab, onEntitySelect, onOpenMap }: TrackedProps & { 
 /** The former Tracked view, below the names screen's link (spec 5.2). It
  * loads its entities only while it shows. */
 function TrackedView(props: TrackedProps) {
-  const tab = useEntitiesTab();
+  const tab = useEntitiesTab(props.scope);
   const errors = [tab.error, tab.actionError].filter((m): m is string => m !== null);
   return (
     <>
@@ -73,10 +79,14 @@ function TrackedView(props: TrackedProps) {
   );
 }
 
-export default function EntitiesTab({ dark, onEntitySelect, onOpenMap }: EntitiesTabProps) {
+/** AI mode shows the Tracked view alone, narrowed to entities named in an
+ * AI article; the names screen reads every article, so it stays World only. */
+export default function EntitiesTab({ scope, dark, onEntitySelect, onOpenMap }: EntitiesTabProps) {
+  const tracked = <TrackedView scope={scope} dark={dark} onEntitySelect={onEntitySelect} onOpenMap={onOpenMap} />;
   return (
     <div className="max-w-[1920px] mx-auto px-4 md:px-6 py-4">
-      <NamesScreen dark={dark} tracked={<TrackedView dark={dark} onEntitySelect={onEntitySelect} onOpenMap={onOpenMap} />} />
+      {scope === "ai" && tracked}
+      {scope === "world" && <NamesScreen dark={dark} tracked={tracked} />}
     </div>
   );
 }

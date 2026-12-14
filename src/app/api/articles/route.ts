@@ -35,6 +35,8 @@ function toFeedItem(row: SqlRow): FeedItem {
     sourceCategory: String(row.source_category),
     sourceTier: String(row.source_tier),
     imageUrl: row.image_url != null ? String(row.image_url) : "",
+    // NULL (not tagged yet) reads as false: the client's AI filter keeps true only.
+    isAi: row.is_ai === true,
   };
 }
 
@@ -60,7 +62,7 @@ async function queryClusterHeads(
         GROUP BY COALESCE(dup_group_id, id)
       )
         SELECT h.id, h.title, h.link, h.published_at, h.first_seen_at,
-        h.source_name, h.source_category, h.source_tier, h.summary, h.image_url,
+        h.source_name, h.source_category, h.source_tier, h.summary, h.image_url, h.is_ai,
         cu.updated_at, cu.cluster_size
         FROM articles h
         JOIN cluster_updates cu ON cu.cluster_id = h.id
@@ -75,7 +77,7 @@ async function queryClusterHeads(
         GROUP BY COALESCE(dup_group_id, id)
       )
         SELECT h.id, h.title, h.link, h.published_at, h.first_seen_at,
-        h.source_name, h.source_category, h.source_tier, h.summary, h.image_url,
+        h.source_name, h.source_category, h.source_tier, h.summary, h.image_url, h.is_ai,
         cu.updated_at, cu.cluster_size
         FROM articles h
         JOIN cluster_updates cu ON cu.cluster_id = h.id

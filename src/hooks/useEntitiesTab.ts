@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useBusyIds } from "./useBusyIds";
 import { useSnapshot } from "@/components/SnapshotContext";
+import { snapshotKey, withScope, type Scope } from "@/lib/ai/scope";
 import {
   EntityRowData, EntityStats, EntityPatch, EntityAdminPatchResponse, StatusFilter, FameFilter,
   FameCheckedFilter, EntitySort, DEFAULT_ENTITY_SORT,
@@ -16,8 +17,8 @@ const SEARCH_DEBOUNCE_MS = 300;
 // failure — same convention as ReviewTab/useSignalsTab.
 class DatabaseNotConfiguredError extends Error {}
 
-async function fetchStats(): Promise<EntityStats> {
-  const res = await fetch("/api/entities?view=stats", { cache: "no-store" });
+async function fetchStats(scope: Scope): Promise<EntityStats> {
+  const res = await fetch(withScope("/api/entities?view=stats", scope), { cache: "no-store" });
   if (res.status === 503) throw new DatabaseNotConfiguredError();
   if (!res.ok) throw new Error(`Failed to load entity stats (${res.status})`);
   return res.json();
@@ -47,10 +48,10 @@ interface FetchListResult {
 
 async function fetchEntitiesList(
   q: string, status: StatusFilter, fame: FameFilter, fameChecked: FameCheckedFilter, fameLocked: boolean,
-  sort: EntitySort, offset: number, pageSize: number,
+  sort: EntitySort, offset: number, pageSize: number, scope: Scope,
 ): Promise<FetchListResult> {
   const query = buildListQuery(q, status, fame, fameChecked, fameLocked, sort, offset, pageSize);
-  const res = await fetch(`/api/entities?${query}`, { cache: "no-store" });
+  const res = await fetch(withScope(`/api/entities?${query}`, scope), { cache: "no-store" });
   if (res.status === 503) throw new DatabaseNotConfiguredError();
   if (!res.ok) throw new Error(`Failed to load entities (${res.status})`);
   const data = await res.json();
@@ -140,8 +141,9 @@ export function sameParams(a: EntitiesParams, b: EntitiesParams): boolean {
 // its busyIds/error handling with that same load(). Splitting would scatter
 // one hook's state across files without improving readability (same
 // rationale useSignalsTab.ts already documents).
-export function useEntitiesTab() {
-  const [saved, save] = useSnapshot<EntitiesSnapshot>("entities");
+/** In AI scope the stats and the list carry scope=ai; each scope keeps its own copy. */
+export function useEntitiesTab(scope: Scope) {
+  const [saved, save] = useSnapshot<EntitiesSnapshot>(snapshotKey("entities", scope));
   // The copy on screen: used only if its params are the defaults we start with.
   const start = saved !== undefined && sameParams(saved.params, DEFAULT_PARAMS) ? saved : undefined;
   // Params of the copy still awaiting its first fresh load; null once replaced.
@@ -192,8 +194,8 @@ export function useEntitiesTab() {
     }
     try {
       const [statsResult, listResult] = await Promise.all([
-        fetchStats(),
-        fetchEntitiesList(debouncedQ, status, fame, fameChecked, fameLocked, sort, offset, pageSize),
+        fetchStats(scope),
+        fetchEntitiesList(debouncedQ, status, fame, fameChecked, fameLocked, sort, offset, pageSize, scope),
       ]);
       if (seq !== loadSeq.current) return;
       copyParams.current = null;
@@ -209,7 +211,7 @@ export function useEntitiesTab() {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [debouncedQ, status, fame, fameChecked, fameLocked, sort, offset, pageSize]);
+  }, [debouncedQ, status, fame, fameChecked, fameLocked, sort, offset, pageSize, scope]);
 
   // Save what is on screen, including the reader's own PATCH changes.
   useEffect(() => {

@@ -5,6 +5,7 @@ import { timeAgo } from "@/lib/date-utils";
 import {
   EntityRole, FAME_VERDICT_LABELS, roleDescription, formatActivity30d, formatSinceDate, isNewEdge, formatWikiEvidence,
 } from "@/components/entities";
+import { withScope, type Scope } from "@/lib/ai/scope";
 
 interface EntityProfile {
   id: number;
@@ -75,8 +76,9 @@ interface EntityDetail {
   relations: { incoming: RelationEdge[]; outgoing: RelationEdge[] };
 }
 
-async function fetchEntityDetail(id: number): Promise<EntityDetail> {
-  const res = await fetch(`/api/entities/${id}`, { cache: "no-store" });
+/** In AI mode the server keeps Recent articles to AI articles; the rest is global. */
+async function fetchEntityDetail(id: number, scope: Scope): Promise<EntityDetail> {
+  const res = await fetch(withScope(`/api/entities/${id}`, scope), { cache: "no-store" });
   if (!res.ok) throw new Error(`Failed to load entity (${res.status})`);
   return res.json();
 }
@@ -153,9 +155,10 @@ function FameBlock({ entity, dark }: { entity: EntityProfile; dark: boolean }) {
   );
 }
 
-function ArticleList({ articles, dark }: { articles: ArticleItem[]; dark: boolean }) {
+function ArticleList({ articles, dark, scope }: { articles: ArticleItem[]; dark: boolean; scope: Scope }) {
   if (articles.length === 0) {
-    return <p className={`text-xs ${dark ? "text-slate-500" : "text-gray-400"}`}>No articles yet</p>;
+    const empty = scope === "ai" ? "No AI articles yet" : "No articles yet";
+    return <p className={`text-xs ${dark ? "text-slate-500" : "text-gray-400"}`}>{empty}</p>;
   }
   return (
     <ul className="space-y-2.5">
@@ -255,12 +258,13 @@ function ActivitySection({ series, activity, dark }: { series: SeriesPoint[]; ac
 
 interface EntityPanelProps {
   entityId: number;
+  scope: Scope;
   dark: boolean;
   onClose: () => void;
   onSelectRelated: (id: number) => void;
 }
 
-export default function EntityPanel({ entityId, dark, onClose, onSelectRelated }: EntityPanelProps) {
+export default function EntityPanel({ entityId, scope, dark, onClose, onSelectRelated }: EntityPanelProps) {
   const [detail, setDetail] = useState<EntityDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -274,7 +278,7 @@ export default function EntityPanel({ entityId, dark, onClose, onSelectRelated }
     setError(null);
     setDetail(null);
     try {
-      const data = await fetchEntityDetail(id);
+      const data = await fetchEntityDetail(id, scope);
       if (seq !== loadSeq.current) return;
       setDetail(data);
     } catch (e) {
@@ -283,7 +287,7 @@ export default function EntityPanel({ entityId, dark, onClose, onSelectRelated }
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     // Fire-and-forget: load() owns its own try/catch and reports via state.
@@ -319,7 +323,7 @@ export default function EntityPanel({ entityId, dark, onClose, onSelectRelated }
 
             <section className="mt-5">
               <h3 className={`text-sm font-semibold mb-2 ${dark ? "text-slate-200" : "text-gray-800"}`}>Recent articles</h3>
-              <ArticleList articles={detail.articles} dark={dark} />
+              <ArticleList articles={detail.articles} dark={dark} scope={scope} />
             </section>
 
             <section className="mt-5">

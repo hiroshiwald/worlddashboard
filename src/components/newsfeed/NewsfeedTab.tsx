@@ -5,6 +5,8 @@ import type { MapFocus } from "@/hooks/useDashboardTable";
 import { useNewsfeed } from "@/hooks/useNewsfeed";
 import FeedRow, { type RowHandlers } from "./FeedRow";
 import EntityPopup from "./EntityPopup";
+import AiEmptyState from "../AiEmptyState";
+import type { Scope } from "@/lib/ai/scope";
 import {
   FILTER_LABELS,
   countByFilter,
@@ -18,6 +20,7 @@ import {
 } from "./feed-logic";
 
 export interface NewsfeedTabProps {
+  scope: Scope;
   dark: boolean;
   searchQuery: string;
   onOpenMap: (focus: MapFocus) => void;
@@ -95,8 +98,8 @@ function FilterBar({ filter, counts, onFilter, paused, onPause, dark }: BarProps
   );
 }
 
-export default function NewsfeedTab({ dark, searchQuery, onOpenMap }: NewsfeedTabProps) {
-  const feed = useNewsfeed(searchQuery);
+export default function NewsfeedTab({ scope, dark, searchQuery, onOpenMap }: NewsfeedTabProps) {
+  const feed = useNewsfeed(searchQuery, scope);
   const now = useNow();
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -150,7 +153,8 @@ export default function NewsfeedTab({ dark, searchQuery, onOpenMap }: NewsfeedTa
       <div className={`overflow-hidden rounded-xl border ${dark ? "border-slate-700" : "border-gray-200"}`}>
         {feed.searching && <Message dark={dark}>Searching all articles...</Message>}
         {!feed.searching && feed.items.length === 0 && feed.searchActive && <Message dark={dark}>No articles match</Message>}
-        {!feed.searching && feed.items.length === 0 && !feed.searchActive && <Message dark={dark}>No articles yet. The next ingest will fill this in.</Message>}
+        {!feed.searching && feed.items.length === 0 && !feed.searchActive && scope === "world" && <Message dark={dark}>No articles yet. The next ingest will fill this in.</Message>}
+        {!feed.searching && feed.items.length === 0 && !feed.searchActive && scope === "ai" && <AiEmptyState subject="AI articles" dark={dark} />}
         {!feed.searching && feed.items.length > 0 && visible.length === 0 && <Message dark={dark}>Nothing in the loaded articles matches this filter.</Message>}
         {!feed.searching && visible.map((article) => (
           <FeedRow key={article.id} article={article} h={handlers} />
@@ -168,6 +172,7 @@ export default function NewsfeedTab({ dark, searchQuery, onOpenMap }: NewsfeedTa
           growthUnavailable={feed.growthUnavailable}
           busy={feed.busy.includes(selected.key)}
           dark={dark}
+          scope={scope}
           actions={{
             onClose: () => setSelectedKey(null),
             onTrack: track,

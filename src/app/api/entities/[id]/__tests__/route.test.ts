@@ -103,6 +103,26 @@ describe("GET /api/entities/[id]", () => {
     expect(articlesCall!.values).toContain(20);
   });
 
+  it("scope=ai keeps recent articles to AI articles; World binds false", async () => {
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("FROM entities WHERE id")) return [entityRow({ id: "1" })];
+      return [];
+    });
+    currentSql = sql;
+    await GET(new NextRequest("http://localhost/api/entities/1?scope=ai"), { params: { id: "1" } });
+    await GET(req, { params: { id: "1" } });
+
+    const articleCalls = calls.filter((c) => c.query.includes("FROM article_entities") && c.query.includes("LIMIT"));
+    expect(articleCalls[0].query).toContain("a.is_ai IS TRUE");
+    expect(articleCalls[0].values).toContain(true);
+    expect(articleCalls[1].values).not.toContain(true);
+  });
+
+  it("400s on a scope other than ai", async () => {
+    const res = await GET(new NextRequest("http://localhost/api/entities/1?scope=all"), { params: { id: "1" } });
+    expect(res.status).toBe(400);
+  });
+
   it("resolves the 'other' entity id/name for edges regardless of a/b position, and carries firstSeenAt", async () => {
     const { sql, calls } = makeMockSql((call) => {
       if (call.query.includes("FROM entities WHERE id")) {

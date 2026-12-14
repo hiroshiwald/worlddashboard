@@ -9,6 +9,8 @@ import { useSession } from "@/hooks/useSession";
 import { AdminProvider } from "./AdminContext";
 import { SnapshotProvider } from "./SnapshotContext";
 import { useReadTracking } from "@/hooks/useReadTracking";
+import { useScope } from "@/hooks/useScope";
+import AiEmptyState from "./AiEmptyState";
 
 // Brief, Developments, and Entities are DB-backed and render independently
 // of the live feed items array (see TabContent.tsx) — every other tab needs
@@ -20,6 +22,9 @@ function isItemsDependentTab(activeTab: TabKey): boolean {
 }
 
 export default function DashboardTable() {
+  const session = useSession();
+  const admin = session.role === "admin";
+  const { scope, setScope } = useScope(admin);
   const {
     items, loading, error, fetchedAt, feedsAttempted, feedsSucceeded, totalItems,
     mode, lastIngestAt, refresh, refreshState,
@@ -28,13 +33,12 @@ export default function DashboardTable() {
     categories, filteredItems, sortedItems, t,
     toggleTheme, handleSort, getSortArrow, handleEntityClick, clearFilters,
     panelEntityId, setPanelEntityId, mapFocus, openOnMap,
-  } = useDashboardTable();
+  } = useDashboardTable(scope);
   const itemsDependentTab = isItemsDependentTab(activeTab);
-  const session = useSession();
   useReadTracking();
 
   return (
-    <AdminProvider value={session.role === "admin"}>
+    <AdminProvider value={admin}>
     <SnapshotProvider>
     <div className={`h-screen flex flex-col ${t.bg} transition-colors duration-200 ${dark ? "dark-scrollbar" : ""}`}>
       <HeaderBar
@@ -47,7 +51,7 @@ export default function DashboardTable() {
         fetchedAt={fetchedAt} loading={loading} refresh={refresh}
         t={t}
         mode={mode} lastIngestAt={lastIngestAt} refreshState={refreshState}
-        session={session}
+        session={session} scope={scope} setScope={setScope}
       />
 
       <div className={`flex-1 overflow-auto min-h-0 scroll-pt-28 ${dark ? "dark-scrollbar" : ""}`}>
@@ -76,7 +80,7 @@ export default function DashboardTable() {
         <TabContent
           activeTab={activeTab} items={items} filteredItems={filteredItems} dark={dark} searchQuery={searchQuery}
           dataVersion={fetchedAt} onEntityClick={handleEntityClick} onEntitySelect={setPanelEntityId}
-          mapFocus={mapFocus} onOpenMap={openOnMap}
+          mapFocus={mapFocus} onOpenMap={openOnMap} scope={scope}
         />
 
         {activeTab === "feeds" && items.length > 0 && (
@@ -86,7 +90,11 @@ export default function DashboardTable() {
           </>
         )}
 
-        {itemsDependentTab && !loading && items.length === 0 && !error && (
+        {itemsDependentTab && !loading && items.length === 0 && !error && scope === "ai" && (
+          <AiEmptyState subject="AI articles in the past 7 days" dark={dark} />
+        )}
+
+        {itemsDependentTab && !loading && items.length === 0 && !error && scope === "world" && (
           <div className="max-w-[1920px] mx-auto px-6 py-20 text-center">
             <p className={`text-sm ${t.loadingText}`}>No feed items — past 7 days</p>
             <button onClick={refresh} className={`mt-3 text-sm font-medium hover:underline ${dark ? "text-blue-400" : "text-blue-600"}`}>Retry</button>
@@ -106,6 +114,7 @@ export default function DashboardTable() {
       {panelEntityId !== null && (
         <EntityPanel
           entityId={panelEntityId}
+          scope={scope}
           dark={dark}
           onClose={() => setPanelEntityId(null)}
           onSelectRelated={setPanelEntityId}

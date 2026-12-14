@@ -7,6 +7,8 @@ import { makePgSql, freshSchema, splitStatements, MIGRATIONS_DIR } from "@/lib/s
 import type { Sql } from "@/lib/server/db";
 import { loadFeed, type FeedParams } from "@/lib/server/feed";
 import { loadAiTaggingStatus, tagUntaggedArticles } from "@/lib/ai/tagging";
+import { loadGraph } from "@/lib/server/graph";
+import { loadEmerging } from "@/lib/server/emerging";
 
 // Migration 016, the batch tagger and the Newsfeed query in AI scope, on a real Postgres.
 const TEST_SCHEMA = "wd_test_ai_scope";
@@ -31,6 +33,18 @@ async function addArticle(seed: Seed): Promise<string> {
     VALUES (${hash}, ${hash}, ${seed.title}, ${`https://x.example/${hash}`}, ${at}::timestamptz, 'Wire', ${seed.category ?? "News"}, '1', ${seed.isAi})
     RETURNING id`;
   return String(rows[0].id);
+}
+
+async function addEntity(name: string, articleId: string): Promise<void> {
+  const [row] = await sql!`INSERT INTO entities (canonical_name, type) VALUES (${name}, 'person') RETURNING id`;
+  await sql!`INSERT INTO article_entities (article_id, entity_id) VALUES (${articleId}, ${row.id})`;
+}
+
+async function addCandidate(name: string, articleId: string, title: string): Promise<void> {
+  const norm = name.toLowerCase();
+  await sql!`INSERT INTO entity_candidates (name_norm, display_name, type_hint, first_seen_at, last_seen_at, mention_count, source_names, day_count, sample_titles)
+    VALUES (${norm}, ${name}, 'organization', now(), now(), 2, ARRAY['Wire'], 1, ${[title]}::text[])`;
+  await sql!`INSERT INTO candidate_articles (name_norm, article_id) VALUES (${norm}, ${articleId})`;
 }
 
 function feedParams(overrides: Partial<FeedParams>): FeedParams {
@@ -88,6 +102,23 @@ describe.skipIf(!TEST_DATABASE_URL)("AI scope (real Postgres)", () => {
     expect(await titles(feedParams({ after: cursor }))).toEqual(["New AI story"]);
     expect(await titles(feedParams({ q: "story" }))).toEqual(["New AI story", "Middle AI story", "Old AI story"]);
     expect(await titles(feedParams({ scope: "world" }))).toHaveLength(5);
+  });
+
+  it("narrows the Entity map graph and Emerging to names in AI articles", async () => {
+    const aiArticle = await addArticle({ title: "Ada Quill joins the lab", isAi: true, minutesAgo: 30 });
+    const worldArticle = await addArticle({ title: "Bo Rennet wins the race", isAi: false, minutesAgo: 20 });
+    await addEntity("Ada Quill", aiArticle);
+    await addEntity("Bo Rennet", worldArticle);
+    await addCandidate("Kepler Labs", aiArticle, "Ada Quill joins the lab");
+    await addCandidate("Rennet Motors", worldArticle, "Bo Rennet wins the race");
+    const now = new Date();
+    const graphNames = async (ai: boolean) => (await loadGraph(sql!, now, ai)).nodes.map((n) => n.name).sort();
+    const emergingNames = async (ai: boolean) => (await loadEmerging(sql!, 7, now, ai)).items.map((i) => i.name).sort();
+
+    expect(await graphNames(true)).toEqual(["Ada Quill"]);
+    expect(await graphNames(false)).toEqual(["Ada Quill", "Bo Rennet"]);
+    expect(await emergingNames(true)).toEqual(["Ada Quill", "Kepler Labs"]);
+    expect(await emergingNames(false)).toEqual(["Ada Quill", "Bo Rennet", "Kepler Labs", "Rennet Motors"]);
   });
 
   it("serves the AI page from the partial index once the scope folds to is_ai IS TRUE", async () => {

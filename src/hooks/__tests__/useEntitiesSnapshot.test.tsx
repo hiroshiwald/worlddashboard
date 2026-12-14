@@ -50,7 +50,7 @@ describe("useEntitiesTab snapshot", () => {
   it("shows a saved copy at once, still fetches, then the fresh result replaces it", async () => {
     const fetchMock = entitiesFetch("Fresh");
     vi.stubGlobal("fetch", fetchMock);
-    const h = setup("entities", entitiesCopy("Saved"), useEntitiesTab);
+    const h = setup("entities", entitiesCopy("Saved"), () => useEntitiesTab("world"));
     h.show();
     expect(h.out.current!.loading).toBe(false);
     expect(h.out.current!.entities[0].canonicalName).toBe("Saved");
@@ -62,7 +62,7 @@ describe("useEntitiesTab snapshot", () => {
   it("keeps the copy and sets no error when the background load fails", async () => {
     const fetchMock = failingFetch();
     vi.stubGlobal("fetch", fetchMock);
-    const h = setup("entities", entitiesCopy("Saved"), useEntitiesTab);
+    const h = setup("entities", entitiesCopy("Saved"), () => useEntitiesTab("world"));
     h.show();
     await waitFor(() => expect(console.warn).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalled();
@@ -71,9 +71,21 @@ describe("useEntitiesTab snapshot", () => {
     expect(h.out.current!.loading).toBe(false);
   });
 
+  it("AI scope ignores the World copy and asks for scope=ai on stats and list", async () => {
+    const fetchMock = entitiesFetch("Fresh AI");
+    vi.stubGlobal("fetch", fetchMock);
+    const h = setup("entities", entitiesCopy("Saved World"), () => useEntitiesTab("ai"));
+    h.show();
+    expect(h.out.current!.loading).toBe(true);
+    await waitFor(() => expect(h.out.current!.entities[0]?.canonicalName).toBe("Fresh AI"));
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((u) => u.includes("scope=ai"))).toBe(true);
+  });
+
   it("ignores a copy with different params", async () => {
     vi.stubGlobal("fetch", entitiesFetch("Fresh"));
-    const h = setup("entities", entitiesCopy("Saved", { ...DEFAULTS, status: "dismissed" }), useEntitiesTab);
+    const h = setup("entities", entitiesCopy("Saved", { ...DEFAULTS, status: "dismissed" }), () => useEntitiesTab("world"));
     h.show();
     expect(h.out.current!.loading).toBe(true);
     expect(h.out.current!.entities).toEqual([]);
@@ -86,7 +98,7 @@ describe("useEntitiesTab snapshot", () => {
       return ok(url.includes("view=stats") ? STATS : { entities: [row(1, "Fresh")], total: 1 });
     });
     vi.stubGlobal("fetch", fetchMock);
-    const h = setup("entities", undefined, useEntitiesTab);
+    const h = setup("entities", undefined, () => useEntitiesTab("world"));
     h.show();
     await waitFor(() => expect(h.out.current!.entities[0]?.canonicalName).toBe("Fresh"));
     // From here only the PATCH succeeds, so the table can show nothing but the local change.

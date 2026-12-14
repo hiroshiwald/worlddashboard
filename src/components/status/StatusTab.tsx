@@ -6,12 +6,15 @@ import { useFeedStatus } from "@/hooks/useFeedStatus";
 import { useFeedRepair, type RepairNotice, type RepairRequest } from "@/hooks/useFeedRepair";
 import { useIsAdmin } from "@/components/AdminContext";
 import RepairRow from "./RepairRow";
+import AiEmptyState from "../AiEmptyState";
+import type { Scope } from "@/lib/ai/scope";
 import {
   STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent,
   needsNewAddress, reasonLine, showsRepair, visibleFeeds, type Sort, type SortKey, type StateFilter,
 } from "./status-logic";
 
 export interface StatusTabProps {
+  scope: Scope;
   dark: boolean;
   searchQuery: string;
   /** The tab reloads each time this changes (after each collection run). */
@@ -225,8 +228,8 @@ function FeedRows({ feed, now, dark, repair }: FeedRowsProps) {
   );
 }
 
-export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabProps) {
-  const { load, reload } = useFeedStatus(dataVersion);
+export default function StatusTab({ scope, dark, searchQuery, dataVersion }: StatusTabProps) {
+  const { load, reload } = useFeedStatus(dataVersion, scope);
   const isAdmin = useIsAdmin();
   const repair = useFeedRepair(reload);
   const [filter, setFilter] = useState<StateFilter>("all");
@@ -261,7 +264,8 @@ export default function StatusTab({ dark, searchQuery, dataVersion }: StatusTabP
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && <Message dark={dark}>{emptyMessage(searchQuery)}</Message>}
+        {feeds.length === 0 && scope === "ai" && <AiEmptyState subject="AI feeds" dark={dark} />}
+        {shown.length === 0 && (feeds.length > 0 || scope === "world") && <Message dark={dark}>{emptyMessage(searchQuery)}</Message>}
       </div>
     </div>
   );

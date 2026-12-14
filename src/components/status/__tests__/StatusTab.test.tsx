@@ -44,7 +44,7 @@ describe("StatusTab", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-01T00:00:00Z")); // the browser clock must not set the ages
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     expect(screen.getByText("Loading feed status…")).toBeTruthy();
     await screen.findByText("Bad Feed");
     const names = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("a")?.textContent);
@@ -57,7 +57,7 @@ describe("StatusTab", () => {
 
   it("filters by state", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     fireEvent.click(await screen.findByRole("button", { name: "OK 1" }));
     expect(screen.queryByText("Bad Feed")).toBeNull();
     expect(screen.getByText("Good Feed")).toBeTruthy();
@@ -68,7 +68,7 @@ describe("StatusTab", () => {
     const retried = new Promise<Response>((resolve) => { answerRetry = resolve; });
     const fetchMock = vi.fn().mockResolvedValueOnce(answer({ error: "x" }, 500)).mockReturnValueOnce(retried);
     vi.stubGlobal("fetch", fetchMock);
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Could not load feed status: Failed to load feed status (500)");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.queryByRole("alert")).toBeNull();
@@ -83,9 +83,9 @@ describe("StatusTab", () => {
     const reloaded = new Promise<Response>((resolve) => { answerReload = resolve; });
     const fetchMock = vi.fn().mockResolvedValueOnce(answer(report())).mockReturnValueOnce(reloaded);
     vi.stubGlobal("fetch", fetchMock);
-    const { rerender } = render(<StatusTab dark={false} searchQuery="" dataVersion="2026-12-11T11:50:00.000Z" />);
+    const { rerender } = render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion="2026-12-11T11:50:00.000Z" />);
     await screen.findByText("Bad Feed");
-    rerender(<StatusTab dark={false} searchQuery="" dataVersion="2026-12-11T12:20:00.000Z" />);
+    rerender(<StatusTab scope="world" dark={false} searchQuery="" dataVersion="2026-12-11T12:20:00.000Z" />);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Bad Feed")).toBeTruthy();
     answerReload(answer(report({ feeds: [feed({ name: "New Feed" })] })));
@@ -95,19 +95,19 @@ describe("StatusTab", () => {
 
   it("names the search text when no feed matches", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report())));
-    render(<StatusTab dark={false} searchQuery="zzz" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="zzz" dataVersion={null} />);
     expect(await screen.findByText("No feeds match “zzz”.")).toBeTruthy();
   });
 
   it("says when no run has recorded fetch results", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report({ lastRunAt: null }))));
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     expect(await screen.findByText(/No collection run has recorded fetch results yet/)).toBeTruthy();
   });
 
   it("warns when the last run is more than an hour old", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(report({ lastRunAt: "2026-12-11T10:00:00.000Z" }))));
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     expect((await screen.findByText(/Last collection run 2 h ago\./)).textContent).toContain("No run since then");
   });
 });
@@ -129,7 +129,7 @@ describe("StatusTab for the admin", () => {
   }
 
   function renderAdmin() {
-    render(<AdminProvider value={true}><StatusTab dark={false} searchQuery="" dataVersion={null} /></AdminProvider>);
+    render(<AdminProvider value={true}><StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} /></AdminProvider>);
   }
 
   function posts(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
@@ -138,7 +138,7 @@ describe("StatusTab for the admin", () => {
 
   it("shows a visitor no repair actions", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer(repairReport())));
-    render(<StatusTab dark={false} searchQuery="" dataVersion={null} />);
+    render(<StatusTab scope="world" dark={false} searchQuery="" dataVersion={null} />);
     await screen.findByText("Bad Feed");
     expect(screen.queryByRole("button", { name: "Use this address" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Search for new addresses" })).toBeNull();
@@ -218,5 +218,18 @@ describe("StatusTab for the admin", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Searched 2 of 2 feeds. Found a working address for 1 feed.");
     expect(posts(fetchMock)).toEqual([{ action: "search" }]);
     expect(screen.getByRole("button", { name: "Search for new addresses" })).toHaveProperty("disabled", false);
+  });
+});
+
+describe("StatusTab in AI scope", () => {
+  it("shows the AI empty state with the tagging status when no AI feed is listed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/ai/tagging") return answer({ startedAt: "2026-12-14T10:00:00.000Z", untagged: 0 });
+      return answer(report({ feeds: [] }));
+    }));
+    render(<StatusTab scope="ai" dark={false} searchQuery="" dataVersion={null} />);
+    expect(await screen.findByText("No AI feeds yet.")).toBeTruthy();
+    expect(await screen.findByText("AI tagging started on Dec 14, 2026.")).toBeTruthy();
+    expect(screen.queryByText("No feeds match this filter.")).toBeNull();
   });
 });
