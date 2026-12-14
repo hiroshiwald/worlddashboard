@@ -156,6 +156,22 @@ describe.skipIf(!TEST_DATABASE_URL)("entity-ingest integration (real Postgres)",
     expect(await sql!`SELECT count(*)::int AS n FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.canonical_name = 'Germany'`).toEqual([{ n: 1 }]);
   });
 
+  it("links every article of a first-party source to its actor, once, with an existing entity reused", async () => {
+    await sql!`INSERT INTO entities (canonical_name, type) VALUES ('Hugging Face', 'company')`;
+    await persistArticles(sql!, [
+      makeItem({ title: "Can Your Agent's Memory Find the Answer? Introducing recall-eval", sourceName: "Hugging Face Blog" }),
+      makeItem({ title: "Petabyte-scale streaming copy from Amazon S3 to Hugging Face Buckets", sourceName: "Hugging Face Blog" }),
+    ]);
+
+    await processNewArticles(sql!);
+
+    const links = await sql!`SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.canonical_name = 'Hugging Face'`;
+    expect(links).toHaveLength(2);
+    expect(await sql!`SELECT count(*)::int AS n FROM entities WHERE canonical_name = 'Hugging Face'`).toEqual([{ n: 1 }]);
+    const [hourly] = await sql!`SELECT sum(h.mentions)::int AS n FROM entity_mentions_hourly h JOIN entities e ON e.id = h.entity_id WHERE e.canonical_name = 'Hugging Face'`;
+    expect(hourly.n).toBe(2);
+  });
+
   it("writes one candidate_articles link per sighting: 12 outlets give 12 links", async () => {
     const topics = ["fraud", "trade", "mining", "shipping", "banking", "steel", "grain", "oil", "rail", "ports", "chips", "water"];
     const items = topics.map((topic, i) => makeItem({
