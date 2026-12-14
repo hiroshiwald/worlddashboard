@@ -141,8 +141,10 @@ export function communities(graph: Graph): CommunityResult {
   return { byNode, labels };
 }
 
-/** Betweenness (unweighted) with and without edges first seen in the last 7 days. */
+/** Betweenness (unweighted) with and without edges first seen in the last 7 days.
+ * An empty graph has none (the betweenness library throws on zero nodes). */
 export function brokers(graph: Graph, now: Date, limit = 10): Broker[] {
+  if (graph.order === 0) return [];
   const old = graph.copy();
   old.forEachEdge((edge, attrs) => {
     const created = new Date(attrs.firstSeenAt as string).getTime();
