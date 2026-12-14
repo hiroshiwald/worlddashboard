@@ -438,24 +438,40 @@ Behavior:
 1. The header shows a World / AI switch. The switch shows only to a logged-in admin (`useIsAdmin` in `src/components/AdminContext.tsx`). The choice persists in `localStorage`, as the theme does (`src/hooks/useDashboardTable.ts:141-147`).
 2. World is the default. World mode behaves exactly as today.
 3. An article is AI when its source category is `AI`, or when its title or summary matches the AI term list. The term list holds unambiguous terms only (for example "artificial intelligence", "large language model", "OpenAI"). Ambiguous words such as "Gemini", "Llama", "Claude" and "Mistral" count only in qualified forms (for example "Gemini model"). One pure function decides this. It has unit tests with true and false examples.
-4. Migration 016 adds `articles.is_ai BOOLEAN NOT NULL DEFAULT false` and a partial index on `first_seen_at` where `is_ai`. Ingest writes `is_ai` on insert. A one-time script tags the existing 30 days of articles with the same function.
+4. Migration 016 adds a nullable `articles.is_ai BOOLEAN` and a partial index on `first_seen_at` where `is_ai`. NULL means "not tagged yet". Ingest writes `is_ai` on insert. Each ingest run also tags a bounded batch of NULL rows inside its wall-clock budget, so the existing 30 days tag themselves. A change to the term list sets the column back to NULL to retag. The AI filter uses `is_ai IS TRUE`.
 5. Each tab in AI mode:
    - Newsfeed: `/api/feed` accepts `scope=ai` and adds `a.is_ai` to each of its queries, cursor branches included.
    - Entities: `/api/entities` accepts `scope=ai` and keeps entities with at least one mention in an AI article.
    - Entity map: `/api/graph` and `/api/emerging` accept `scope=ai` and add `a.is_ai` to their article joins.
-   - Network and Map: `/api/articles` returns `isAi` per item. The client filter keeps AI items. Network receives the filtered items (today it receives all items).
+   - Network and Map: `/api/articles` returns `isAi` per item. The client filter keeps AI items. Network receives items filtered by scope only, so World mode stays as today.
    - Status: shows only sources with category `AI`.
 6. Any GET request with `scope=ai` requires the admin login (`src/middleware.ts`). Without it, the response is 401.
 7. Every tab has an honest empty state in AI mode. Example: "No AI articles yet. AI tagging started on <date>."
-8. New AI RSS and Atom feeds go into `src/lib/sources-data.json` with category `AI`. Each feed must answer a live check before it is added. Start from the feeds in section 3 that are RSS or Atom.
+8. New AI feeds go into `src/lib/sources-data.json` with category `AI`. These 14 answered a live check on 2026-12-14 (items in the last 7 days in brackets):
+   - OpenAI News, https://openai.com/news/rss.xml (15)
+   - OpenAI Release Notes, https://openai.com/products/release-notes/rss.xml (13)
+   - Google DeepMind Blog, https://deepmind.google/blog/rss.xml (gzip response; 2)
+   - Google Research Blog, https://research.google/blog/rss/ (2)
+   - Microsoft Research, https://www.microsoft.com/en-us/research/feed/ (2)
+   - Hugging Face Blog, https://huggingface.co/blog/feed.xml (12)
+   - Sakana AI, https://sakana.ai/feed (Japanese titles; 1)
+   - Simon Willison's Weblog, https://simonwillison.net/atom/everything/ (Atom; 23)
+   - Import AI, https://importai.substack.com/feed (weekly)
+   - Interconnects, https://www.interconnects.ai/feed (3)
+   - ChinAI, https://feeds.type3.audio/chinai-newsletter.rss (weekly)
+   - The Decoder, https://the-decoder.com/feed/ (10 in the feed window)
+   - MIT Technology Review AI, https://www.technologyreview.com/topic/artificial-intelligence/feed (6)
+   - Hacker News AI stories with 100 or more points, https://hnrss.org/newest?q=AI&points=100 (20)
+
+   Not added: AINews at news.smol.ai (no item since 2026-09-09), Latent Space and Transformer (redirect to hosts this sandbox blocks), Nature Machine Intelligence (redirects to a login), GitHub release feeds (blocked here), Anthropic (no official feed).
 
 Out of scope for slice 1: the Rising tab, structured sources (arXiv API, Hugging Face, GitHub), the AI entity registry, term counting, and the `terms` field per source.
 
-Cost: 40 to 80 added articles per day reach the LLM, about $1 to $2 per month (estimate), inside the shared $10 cap.
+Cost: about 25 to 35 added articles per day (from the counts above) reach the LLM, under $1 per month (estimate), inside the shared $10 cap.
 
 Tests: the AI term function; `scope` parsing in each route; the middleware rule; the client filter; one Postgres integration test of the Newsfeed query with `is_ai`; Playwright checks of the switch, one tab in AI mode, and one empty state.
 
-Go-live: run `migrations/016` in the Neon SQL Editor, merge, then run the tagging script once.
+Go-live: run `migrations/016` in the Neon SQL Editor, then merge. Ingest tags the existing articles over the next runs.
 
 Rollback: revert the pull request. The column is additive and can stay.
 
