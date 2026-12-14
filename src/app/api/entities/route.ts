@@ -3,6 +3,7 @@ import { getSql } from "@/lib/server/db";
 import type { SqlRow } from "@/lib/server/db";
 import { normalizeName } from "@/lib/server/extract-v2";
 import { searchEntities, loadEntityStats, ValidationError } from "@/lib/server/entity-admin";
+import { parseScope, ScopeParamError, type Scope } from "@/lib/ai/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,10 @@ export const dynamic = "force-dynamic";
 // sources7d; sort (name|first_seen|last_seen|activity|growth|diversity|mentions)
 // defaults to last_seen desc; rows also carry growth/sources/nearestTracked. The three modes never overlap: ?view=stats always wins,
 // and among the rest a request with ?name= (even blank) always takes the
-// single-lookup path.
+// single-lookup path. ?scope=ai (admin only, src/middleware.ts) narrows
+// stats and list mode to entities named in an AI article, and list rows
+// count from AI articles only (nearestTracked and role stay global); the
+// single name lookup resolves the same in both scopes.
 
 const MAX_NAME_LEN = 200;
 
@@ -56,7 +60,7 @@ function parseNumberParam(raw: string | null): number | undefined {
   return raw === null ? undefined : Number(raw);
 }
 
-async function listEntities(params: URLSearchParams): Promise<NextResponse> {
+async function listEntities(params: URLSearchParams, scope: Scope): Promise<NextResponse> {
   const sql = getSql();
   try {
     const result = await searchEntities(sql, {
@@ -68,6 +72,7 @@ async function listEntities(params: URLSearchParams): Promise<NextResponse> {
       sort: params.get("sort") ?? undefined,
       limit: parseNumberParam(params.get("limit")),
       offset: parseNumberParam(params.get("offset")),
+      ai: scope === "ai",
     });
     return NextResponse.json({ entities: result.entities, total: result.total });
   } catch (err) {
@@ -82,15 +87,23 @@ export async function GET(req: NextRequest) {
   if (!process.env.DATABASE_URL) {
     return NextResponse.json({ error: "DATABASE_URL is not configured" }, { status: 503 });
   }
-
   const params = new URL(req.url).searchParams;
+  try {
+    return await routeByMode(params, parseScope(params));
+  } catch (err) {
+    if (err instanceof ScopeParamError) return NextResponse.json({ error: err.message }, { status: 400 });
+    throw err;
+  }
+}
+
+async function routeByMode(params: URLSearchParams, scope: Scope): Promise<NextResponse> {
   if (params.get("view") === "stats") {
-    return NextResponse.json(await loadEntityStats(getSql()));
+    return NextResponse.json(await loadEntityStats(getSql(), scope === "ai"));
   }
 
   const name = params.get("name");
   if (name === null) {
-    return listEntities(params);
+    return listEntities(params, scope);
   }
 
   if (!name || name.trim().length === 0 || name.length > MAX_NAME_LEN) {

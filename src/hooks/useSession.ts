@@ -23,10 +23,15 @@ async function requestRole(url: string, init?: RequestInit): Promise<Role> {
 /** Who is viewing. UI-only gate: the server rejects guarded writes without the cookie. */
 export function useSession() {
   const [role, setRole] = useState<Role>("general");
+  // True once /api/session has answered or failed.
+  const [known, setKnown] = useState(false);
 
   useEffect(() => {
     // A failed check leaves "general": admin controls stay hidden, never shown by mistake.
-    requestRole("/api/session").then(setRole, (e: Error) => console.error(e.message));
+    // Detached: both outcomes land in state.
+    void requestRole("/api/session")
+      .then(setRole, (e: Error) => console.error(e.message))
+      .finally(() => setKnown(true));
   }, []);
 
   const login = useCallback(async (password: string) => {
@@ -41,7 +46,7 @@ export function useSession() {
     setRole(await requestRole("/api/logout", { method: "POST" }));
   }, []);
 
-  return { role, login, logout };
+  return { role, known, login, logout };
 }
 
 export type SessionState = ReturnType<typeof useSession>;

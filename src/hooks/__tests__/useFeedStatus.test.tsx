@@ -41,11 +41,19 @@ describe("parseFeedStatus", () => {
 describe("useFeedStatus", () => {
   async function loadWith(res: Response) {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(res));
-    const { result } = renderHook(() => useFeedStatus(null));
+    const { result } = renderHook(() => useFeedStatus(null, "world"));
     expect(result.current.load.status).toBe("loading");
     await waitFor(() => expect(result.current.load.status).not.toBe("loading"));
     return result.current.load;
   }
+
+  it("asks for scope=ai in AI scope", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify(report)));
+    vi.stubGlobal("fetch", fetchFn);
+    const { result } = renderHook(() => useFeedStatus(null, "ai"));
+    await waitFor(() => expect(result.current.load.status).toBe("ready"));
+    expect(fetchFn.mock.calls[0][0]).toBe("/api/feed-status?scope=ai");
+  });
 
   it("is ready with the parsed report", async () => {
     expect(await loadWith(new Response(JSON.stringify(report)))).toEqual({ status: "ready", report });
@@ -64,7 +72,7 @@ describe("useFeedStatus", () => {
     const first = new Promise<Response>((resolve) => { answerFirst = resolve; });
     const newer = { ...report, now: "2026-12-11T01:00:00Z" };
     vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(new Response(JSON.stringify(newer))));
-    const { result } = renderHook(() => useFeedStatus(null));
+    const { result } = renderHook(() => useFeedStatus(null, "world"));
     await act(() => result.current.reload());
     expect(result.current.load).toEqual({ status: "ready", report: newer });
     await act(async () => { answerFirst(new Response(JSON.stringify(report))); });

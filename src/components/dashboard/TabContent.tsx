@@ -1,6 +1,7 @@
 import dynamic from "next/dynamic";
 import { FeedItem } from "@/lib/types";
 import type { MapFocus } from "@/hooks/useDashboardTable";
+import type { Scope } from "@/lib/ai/scope";
 
 const BriefTab = dynamic(() => import("../BriefTab"), {
   ssr: false,
@@ -74,9 +75,12 @@ interface TabContentProps {
   onEntitySelect: (id: number) => void;
   mapFocus: MapFocus;
   onOpenMap: (focus: MapFocus) => void;
+  /** The DB tabs fetch with it; key={scope} gives each scope a fresh tab state.
+   * items and filteredItems arrive already scoped. */
+  scope: Scope;
 }
 
-export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, dataVersion, onEntityClick, onEntitySelect, mapFocus, onOpenMap }: TabContentProps) {
+export default function TabContent({ activeTab, items, filteredItems, dark, searchQuery, dataVersion, onEntityClick, onEntitySelect, mapFocus, onOpenMap, scope }: TabContentProps) {
   if (activeTab === "feeds") return null;
   // Brief, Developments, and Entities are DB-backed, independent of the
   // live feed items array, so they aren't gated behind items.length like
@@ -84,11 +88,11 @@ export default function TabContent({ activeTab, items, filteredItems, dark, sear
   if (activeTab === "brief") return <BriefTab dark={dark} onEntityClick={onEntityClick} />;
   if (activeTab === "developments") return <DevelopmentsTab dark={dark} onEntityClick={onEntityClick} />;
   if (activeTab === "entities") {
-    return <EntitiesTab dark={dark} onEntitySelect={onEntitySelect} onOpenMap={onOpenMap} />;
+    return <EntitiesTab key={scope} scope={scope} dark={dark} onEntitySelect={onEntitySelect} onOpenMap={onOpenMap} />;
   }
-  if (activeTab === "newsfeed") return <NewsfeedTab dark={dark} searchQuery={searchQuery} onOpenMap={onOpenMap} />;
-  if (activeTab === "entitymap") return <EntityMapTab dark={dark} focus={mapFocus} />;
-  if (activeTab === "status") return <StatusTab dark={dark} searchQuery={searchQuery} dataVersion={dataVersion} />;
+  if (activeTab === "newsfeed") return <NewsfeedTab key={scope} scope={scope} dark={dark} searchQuery={searchQuery} onOpenMap={onOpenMap} />;
+  if (activeTab === "entitymap") return <EntityMapTab key={scope} scope={scope} dark={dark} focus={mapFocus} />;
+  if (activeTab === "status") return <StatusTab key={scope} scope={scope} dark={dark} searchQuery={searchQuery} dataVersion={dataVersion} />;
   if (items.length === 0) return null;
 
   switch (activeTab) {

@@ -110,7 +110,7 @@ function Fastest({ data, state, muted }: { data: MapData; state: EntityMapState;
 
 function EntityDetail({ data, id, state, muted }: { data: MapData; id: string; state: EntityMapState; muted: string }) {
   const n = data.byId.get(id);
-  const evidence = useEntityArticles(id);
+  const evidence = useEntityArticles(id, state.scope);
   if (!n) return null;
   const links = neighboursOf(data, id).slice(0, 6);
   return (

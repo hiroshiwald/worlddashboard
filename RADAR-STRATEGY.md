@@ -8,6 +8,9 @@ FABLE-ROADMAP.md wins.
 
 **The only active implementation plan is `DEVELOPMENTS-PLAN.md`.**
 
+Update 2026-12-14: the owner lifted this freeze for AI Radar. AI-RADAR-PLAN.md
+holds that plan. The rest of this section still applies to other work.
+
 Current scope (operator direction, 2026-07-20) is the existing news
 dashboard only. Nothing in this document authorizes implementation. In
 particular, do NOT implement from here:

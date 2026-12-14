@@ -81,8 +81,11 @@ describe("ageLabel and emptyMessage", () => {
     expect(ageLabel("2026-12-10T12:00:00Z", now)).toBe("1 d ago");
   });
   it("names the search text when there is one", () => {
-    expect(emptyMessage("  ")).toBe("No feeds match this filter.");
-    expect(emptyMessage(" reuters ")).toBe("No feeds match \u201Creuters\u201D.");
+    expect(emptyMessage("  ", "world", 3)).toBe("No feeds match this filter.");
+    expect(emptyMessage(" reuters ", "world", 3)).toBe("No feeds match \u201Creuters\u201D.");
+    expect(emptyMessage("", "world", 0)).toBe("No feeds match this filter.");
+    expect(emptyMessage("", "ai", 2)).toBe("No feeds match this filter.");
+    expect(emptyMessage("", "ai", 0)).toBe("No AI feeds: the source list has no feed with category AI.");
   });
 });
 

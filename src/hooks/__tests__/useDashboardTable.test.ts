@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useDashboardTable } from "../useDashboardTable";
 import type { FeedItem } from "@/lib/types";
+import type { Scope } from "@/lib/ai/scope";
 
 function iso(msAgo: number): string {
   return new Date(Date.now() - msAgo).toISOString();
@@ -47,7 +48,7 @@ describe("useDashboardTable default sort (Time column)", () => {
       "/api/candidates": mockCandidates,
     });
 
-    const { result } = renderHook(() => useDashboardTable());
+    const { result } = renderHook(() => useDashboardTable("world"));
     await waitFor(() => expect(result.current.items).toHaveLength(2));
 
     expect(result.current.sort).toEqual({ key: "published", direction: "desc" });
@@ -72,9 +73,49 @@ describe("useDashboardTable default sort (Time column)", () => {
       "/api/candidates": mockCandidates,
     });
 
-    const { result } = renderHook(() => useDashboardTable());
+    const { result } = renderHook(() => useDashboardTable("world"));
     await waitFor(() => expect(result.current.items).toHaveLength(2));
 
     expect(result.current.sortedItems.map((i) => i.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("useDashboardTable scope", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("AI scope keeps isAi items in items, categories and sortedItems; World keeps all", async () => {
+    const items = [
+      { ...makeItem("a", iso(60_000), iso(60_000)), isAi: true, sourceCategory: "AI" },
+      { ...makeItem("b", iso(120_000), iso(120_000)), isAi: false },
+    ];
+    stubFetchRouter({
+      "/api/articles": () =>
+        Promise.resolve({ ok: true, json: async () => ({ items, lastIngestAt: iso(60 * 1000), count: items.length }) }),
+      "/api/candidates": mockCandidates,
+    });
+
+    const ai = renderHook(() => useDashboardTable("ai"));
+    await waitFor(() => expect(ai.result.current.loading).toBe(false));
+    expect(ai.result.current.items.map((i) => i.id)).toEqual(["a"]);
+    expect(ai.result.current.sortedItems.map((i) => i.id)).toEqual(["a"]);
+    expect(ai.result.current.categories).toEqual(["all", "AI"]);
+    expect(ai.result.current.totalItems).toBe(1);
+
+    const world = renderHook(() => useDashboardTable("world"));
+    await waitFor(() => expect(world.result.current.items).toHaveLength(2));
+  });
+
+  it("a scope change resets the category filter to all", async () => {
+    stubFetchRouter({
+      "/api/articles": () => Promise.resolve({ ok: true, json: async () => ({ items: [], lastIngestAt: null, count: 0 }) }),
+      "/api/candidates": mockCandidates,
+    });
+    const { result, rerender } = renderHook(({ scope }) => useDashboardTable(scope), { initialProps: { scope: "world" as Scope } });
+    act(() => result.current.setCategoryFilter("World"));
+    expect(result.current.categoryFilter).toBe("World");
+    rerender({ scope: "ai" });
+    expect(result.current.categoryFilter).toBe("all");
   });
 });

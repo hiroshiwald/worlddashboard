@@ -235,7 +235,7 @@ describe.skipIf(!TEST_DATABASE_URL)("names integration (real Postgres)", () => {
       });
       expect(await entityRow(main)).toMatchObject({ attention: "watch", status: "tracked", followed: true });
       expect((await entityRow(member)).attention).toBe("watch");
-      const facts = await loadEntityFacts(sql!, [String(main)], NOW);
+      const facts = await loadEntityFacts(sql!, [String(main)], NOW, false);
       expect(facts.get(String(main))!.recent72h).toBe(7);
     });
 

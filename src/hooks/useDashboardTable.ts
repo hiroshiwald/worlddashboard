@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { FeedItem, SortConfig } from "@/lib/types";
 import { useFeed } from "@/hooks/useSources";
 import { getThemeClasses, ThemeClasses } from "@/lib/theme";
+import { scopeItems, type Scope } from "@/lib/ai/scope";
 
 export type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap" | "status";
 
@@ -116,12 +117,17 @@ function sortItems(items: FeedItem[], sort: SortConfig): FeedItem[] {
 // helpers (matchesText, filterItems, sortItems,
 // resolveEntityIdByName) are already extracted above; remaining code is
 // React state/effect wiring that must stay co-located with the hook.
-export function useDashboardTable(): UseDashboardTableReturn {
+// `scope` filters the feed before every view: in AI mode items,
+// categories, filteredItems and sortedItems hold AI items only.
+export function useDashboardTable(scope: Scope): UseDashboardTableReturn {
   const {
-    items, loading, error, fetchedAt,
+    items: feedItems, loading, error, fetchedAt,
     feedsAttempted, feedsSucceeded, totalItems, mode, lastIngestAt, refresh,
     refreshState,
   } = useFeed();
+  const items = useMemo(() => scopeItems(feedItems, scope), [feedItems, scope]);
+  // The header's "n items" counts what this scope can show.
+  const scopedTotal = scope === "world" ? totalItems : items.length;
 
   const [sort, setSort] = useState<SortConfig>({ key: "published", direction: "desc" });
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -136,6 +142,11 @@ export function useDashboardTable(): UseDashboardTableReturn {
     setActiveTab("entitymap");
   }, []);
   const entityClickSeq = useRef(0);
+
+  // A category picked in one scope may not exist in the other: start from all.
+  useEffect(() => {
+    setCategoryFilter("all");
+  }, [scope]);
 
   useEffect(() => {
     const saved = localStorage.getItem("wd-theme");
@@ -202,7 +213,7 @@ export function useDashboardTable(): UseDashboardTableReturn {
 
   return {
     items, loading, error, fetchedAt,
-    feedsAttempted, feedsSucceeded, totalItems, mode, lastIngestAt, refresh,
+    feedsAttempted, feedsSucceeded, totalItems: scopedTotal, mode, lastIngestAt, refresh,
     refreshState,
     sort, categoryFilter, searchQuery, entityFilter, dark, activeTab,
     setSearchQuery, setCategoryFilter, setEntityFilter, setActiveTab,

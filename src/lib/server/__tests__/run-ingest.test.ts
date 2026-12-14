@@ -19,6 +19,7 @@ vi.mock("@/lib/server/feed-repair", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/server/feed-repair")>()),
   loadFeedRepairs: vi.fn(),
 }));
+vi.mock("@/lib/ai/tagging", () => ({ tagUntaggedArticles: vi.fn() }));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
 const { getSql } = await import("@/lib/server/db");
@@ -31,6 +32,7 @@ const { runFameSweep, runCandidateFameSweep } = await import("@/lib/server/fame-
 const { wakeSnoozed } = await import("@/lib/server/names");
 const { recordFeedChecks } = await import("@/lib/server/feed-status");
 const { loadFeedRepairs } = await import("@/lib/server/feed-repair");
+const { tagUntaggedArticles } = await import("@/lib/ai/tagging");
 const { runIngest } = await import("../run-ingest");
 
 const FAKE_SETTINGS = { surprise_k: 3, dismiss_cooldown_hours: 72, brief_max_blocks: 10, warmup_days: 7, llm_monthly_budget_usd: 5, activity_paused: 0, activity_paused_since: 0 };
@@ -60,6 +62,29 @@ beforeEach(() => {
   vi.mocked(wakeSnoozed).mockResolvedValue(0);
   vi.mocked(recordFeedChecks).mockReset().mockResolvedValue(0);
   vi.mocked(loadFeedRepairs).mockReset().mockResolvedValue(new Map());
+  vi.mocked(tagUntaggedArticles).mockReset().mockResolvedValue(0);
+});
+
+describe("runIngest: tag-ai stage", () => {
+  it("tags one batch after the articles are written and reports the count", async () => {
+    const order: string[] = [];
+    vi.mocked(persistArticles).mockImplementation(async () => { order.push("persist"); return { inserted: 0, duplicates: 0 }; });
+    vi.mocked(tagUntaggedArticles).mockImplementation(async () => { order.push("tag"); return 2000; });
+    const result = await runIngest();
+    expect(order).toEqual(["persist", "tag"]);
+    expect(result.body.aiTagged).toBe(2000);
+  });
+
+  it("a failure logs loudly and does not abort the run", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(tagUntaggedArticles).mockRejectedValue(new Error('column "is_ai" does not exist'));
+    const result = await runIngest();
+    expect(result.status).toBe(200);
+    expect(result.body.aiTagged).toBeNull();
+    expect(processNewArticles).toHaveBeenCalled();
+    expect(error.mock.calls[0][0]).toMatch(/tag-ai/);
+    error.mockRestore();
+  });
 });
 
 describe("runIngest: load-feed-repairs stage", () => {

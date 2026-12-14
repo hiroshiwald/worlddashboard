@@ -16,6 +16,7 @@ Living docs, one owner per topic:
 - **MANIFEST.md** — file-by-file code map
 - **DEVLOG.md** — chronological change log
 - **FEED_TRACKER.md** — feed source inventory
+- **AI-RADAR-PLAN.md** — AI Radar plan: sources, entity tracking, Exploding Topics method, costs, freemium path
 
 ## Features
 

@@ -15,18 +15,19 @@ function stubFetch(handler: (url: string) => { status?: number; body: unknown })
 describe("useSession", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("is general until /api/session answers, then takes the server role", async () => {
+  it("is general and not known until /api/session answers, then takes the server role", async () => {
     stubFetch(() => ({ body: { role: "admin" } }));
     const { result } = renderHook(() => useSession());
-    expect(result.current.role).toBe("general");
-    await waitFor(() => expect(result.current.role).toBe("admin"));
+    expect(result.current).toMatchObject({ role: "general", known: false });
+    await waitFor(() => expect(result.current).toMatchObject({ role: "admin", known: true }));
   });
 
-  it("stays general when the session check fails", async () => {
+  it("stays general when the session check fails, and is then known", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     stubFetch(() => ({ status: 500, body: {} }));
     const { result } = renderHook(() => useSession());
-    await waitFor(() => expect(err).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.known).toBe(true));
+    expect(err).toHaveBeenCalled();
     expect(result.current.role).toBe("general");
     err.mockRestore();
   });

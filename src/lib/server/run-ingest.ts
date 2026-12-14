@@ -11,6 +11,7 @@ import { runFameSweep, runCandidateFameSweep, FameSweepStats, SWEEP_WALL_CLOCK_B
 import { wakeSnoozed } from "@/lib/server/names";
 import { recordFeedChecks } from "@/lib/server/feed-status";
 import { applyFeedRepairs, loadFeedRepairs } from "@/lib/server/feed-repair";
+import { tagUntaggedArticles } from "@/lib/ai/tagging";
 import type { FeedDiagnostic } from "@/lib/types";
 
 const ingestCache = new Map<string, CacheEntry>();
@@ -106,6 +107,18 @@ async function recordFeedChecksStage(sql: Sql, diagnostics: FeedDiagnostic[], ch
   }
 }
 
+// Non-fatal like the fame sweep: AI tags only feed the AI scope, so a failed
+// batch must not stop the collection. New articles are tagged on insert
+// (ingest-writer.ts); this tags one bounded batch of older, untagged rows.
+async function tagArticlesStage(sql: Sql): Promise<number | null> {
+  try {
+    return await tagUntaggedArticles(sql, new Date());
+  } catch (err) {
+    console.error('[ingest] stage "tag-ai" failed (non-fatal, continuing)', err);
+    return null;
+  }
+}
+
 export interface IngestResult {
   status: number;
   body: Record<string, unknown>;
@@ -145,6 +158,7 @@ export async function runIngest(): Promise<IngestResult> {
     const { inserted, duplicates } = await runStage("persist-articles", () => persistArticles(sql, items));
     counts.inserted = inserted;
     counts.duplicates = duplicates;
+    counts.aiTagged = await tagArticlesStage(sql);
 
     const retentionResult = await runStage("sweep-retention", () => sweepRetention(sql));
     const entityStats = await runStage("process-entities", () => processNewArticles(sql));

@@ -232,6 +232,9 @@ export interface SearchEntitiesParams {
   sort?: string;
   limit?: number;
   offset?: number;
+  /** AI scope (parsed by the route): keep entities named in an AI article,
+   * and count mentions, sources and growth from AI articles only. */
+  ai?: boolean;
 }
 
 interface EntityListItemBase extends EntityAdminJson {
@@ -406,6 +409,17 @@ function toEntityListItemJson(
   };
 }
 
+/** Entities linked to at least one article tagged AI (migration 016). */
+async function keepAiEntities(sql: Sql, rows: SqlRow[]): Promise<SqlRow[]> {
+  const linked = await sql`
+    SELECT DISTINCT ae.entity_id FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE a.is_ai IS TRUE
+  `;
+  const ids = new Set(linked.map((row) => Number(row.entity_id)));
+  return rows.filter((row) => ids.has(Number(row.id)));
+}
+
 /** last_seen sorts nulls (an entity with no recorded mention yet) after
  * every real timestamp in either comparison direction — a null last-seen is
  * never "more recent" than a real one. */
@@ -463,6 +477,32 @@ export async function loadSourcesInWindow(sql: Sql, entityIds: number[], windowD
   return map;
 }
 
+/** loadMentionsInWindow and loadSourcesInWindow counted from AI articles
+ * only (articles.is_ai), in one query. A mention is one article that names
+ * the entity, dated like entity_mentions_hourly (publish time, else first seen). */
+async function loadAiActivityInWindow(
+  sql: Sql,
+  entityIds: number[],
+  windowDays: number,
+): Promise<[Map<number, number>, Map<number, number>]> {
+  const mentions = new Map<number, number>();
+  const sources = new Map<number, number>();
+  if (entityIds.length === 0) return [mentions, sources];
+  const rows = await sql`
+    SELECT ae.entity_id, COUNT(*) AS ai_mentions, COUNT(DISTINCT a.source_name) AS ai_sources
+    FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE ae.entity_id = ANY(${entityIds}::bigint[]) AND a.is_ai IS TRUE
+      AND COALESCE(a.published_at, a.first_seen_at) >= now() - make_interval(days => ${windowDays}::int)
+    GROUP BY ae.entity_id
+  `;
+  for (const row of rows) {
+    mentions.set(Number(row.entity_id), Number(row.ai_mentions));
+    sources.set(Number(row.entity_id), Number(row.ai_sources));
+  }
+  return [mentions, sources];
+}
+
 /** Case-insensitive search over canonical_name and aliases, filterable by
  * status/fame/fameChecked/fameLocked, sortable, bounded and paged (default
  * 50, max 200 per page). Every input is validated at this module boundary —
@@ -485,17 +525,21 @@ export async function searchEntities(sql: Sql, params: SearchEntitiesParams): Pr
 
   const rows = await loadFilteredRows(sql, status, fame);
   const normalizedQ = q !== undefined ? normalizeName(q) : undefined;
-  const matched = filterMatchedRows(rows, normalizedQ, fameChecked, fameLocked);
+  const ai = params.ai === true;
+  let matched = filterMatchedRows(rows, normalizedQ, fameChecked, fameLocked);
+  if (ai) matched = await keepAiEntities(sql, matched);
 
   const ids = matched.map((row) => Number(row.id));
-  const [mentions7dById, sources7dById] = await Promise.all([
-    loadMentionsInWindow(sql, ids, ACTIVITY_WINDOW_DAYS),
-    loadSourcesInWindow(sql, ids, ACTIVITY_WINDOW_DAYS),
-  ]);
+  const [mentions7dById, sources7dById] = ai
+    ? await loadAiActivityInWindow(sql, ids, ACTIVITY_WINDOW_DAYS)
+    : await Promise.all([
+      loadMentionsInWindow(sql, ids, ACTIVITY_WINDOW_DAYS),
+      loadSourcesInWindow(sql, ids, ACTIVITY_WINDOW_DAYS),
+    ]);
   const enriched = matched.map((row) => toEntityListItemJson(row, mentions7dById, sources7dById));
 
   const now = new Date();
-  const { page, facts } = await sortAndPage(sql, enriched, sort, offset, limit, now);
+  const { page, facts } = await sortAndPage(sql, enriched, { sort, offset, limit, now, ai });
   const entities = await attachListExtras(sql, page, facts, now);
   return { entities, total: enriched.length };
 }
@@ -506,28 +550,34 @@ function factsFor(facts: Map<string, EntityFacts>, id: number): EntityFacts {
   return found;
 }
 
+interface PageParams {
+  sort: EntitySort;
+  offset: number;
+  limit: number;
+  now: Date;
+  /** Facts from AI articles only. */
+  ai: boolean;
+}
+
 /** Facts sorts need facts for the whole matched set (capped), so they load
  * first and sort after; every other sort pages first and loads facts for the
  * page only. */
 async function sortAndPage(
   sql: Sql,
   enriched: EntityListItemDraft[],
-  sort: EntitySort,
-  offset: number,
-  limit: number,
-  now: Date,
+  { sort, offset, limit, now, ai }: PageParams,
 ): Promise<{ page: EntityListItemDraft[]; facts: Map<string, EntityFacts> }> {
   if (!isFactSort(sort)) {
     enriched.sort((a, b) => compareEntities(a, b, sort));
     const page = enriched.slice(offset, offset + limit);
-    return { page, facts: await loadEntityFacts(sql, page.map((row) => String(row.id)), now) };
+    return { page, facts: await loadEntityFacts(sql, page.map((row) => String(row.id)), now, ai) };
   }
   if (enriched.length > MAX_FACT_POPULATION) {
     throw new ValidationError(
       `sort=${sort} supports at most ${MAX_FACT_POPULATION} matching entities, got ${enriched.length}; add filters`,
     );
   }
-  const facts = await loadEntityFacts(sql, enriched.map((row) => String(row.id)), now);
+  const facts = await loadEntityFacts(sql, enriched.map((row) => String(row.id)), now, ai);
   enriched.sort((a, b) => compareByFacts(factsFor(facts, a.id), factsFor(facts, b.id), sort));
   return { page: enriched.slice(offset, offset + limit), facts };
 }
@@ -574,8 +624,9 @@ export interface EntityStats {
  * from "never checked" (fame_checked_at IS NULL) — DESIGN.md spine #4:
  * honest time never collapses those two into one bucket. Bare aggregates
  * with no GROUP BY always return exactly one row, so an empty table yields
- * all-zero counts and null timestamps rather than an empty result set. */
-export async function loadEntityStats(sql: Sql): Promise<EntityStats> {
+ * all-zero counts and null timestamps rather than an empty result set.
+ * With `ai`, counts only entities linked to an article tagged AI. */
+export async function loadEntityStats(sql: Sql, ai: boolean): Promise<EntityStats> {
   const rows = await sql`
     SELECT
       COUNT(*) FILTER (WHERE status = 'tracked') AS total_tracked,
@@ -588,6 +639,10 @@ export async function loadEntityStats(sql: Sql): Promise<EntityStats> {
       MIN(fame_checked_at) FILTER (WHERE status = 'tracked') AS oldest_checked_at,
       MAX(fame_checked_at) FILTER (WHERE status = 'tracked') AS newest_checked_at
     FROM entities
+    WHERE ${ai}::boolean IS FALSE OR id IN (
+      SELECT ae.entity_id FROM article_entities ae
+      JOIN articles a ON a.id = ae.article_id
+      WHERE a.is_ai IS TRUE)
   `;
   const row = rows[0];
   return {

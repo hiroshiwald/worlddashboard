@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useIsAdmin } from "@/components/AdminContext";
 import { isContext, type RowEntity } from "./feed-logic";
 import { useEntityEvidence, type EntityGrowth } from "@/hooks/useNewsfeed";
+import type { Scope } from "@/lib/ai/scope";
 
 export interface PopupActions {
   onClose: () => void;
@@ -19,6 +20,7 @@ interface PopupProps {
   growthUnavailable: boolean;
   busy: boolean;
   dark: boolean;
+  scope: Scope;
   actions: PopupActions;
 }
 
@@ -41,8 +43,8 @@ function Connection({ growth }: { growth: EntityGrowth | undefined }) {
   );
 }
 
-function Evidence({ entityId }: { entityId: string }) {
-  const { articles, loading, error } = useEntityEvidence(entityId);
+function Evidence({ entityId, scope }: { entityId: string; scope: Scope }) {
+  const { articles, loading, error } = useEntityEvidence(entityId, scope);
   if (loading) return <p>Loading…</p>;
   if (error !== null) return <p role="alert">Could not load articles: {error}</p>;
   if (articles.length === 0) return <p>No articles to show.</p>;
@@ -81,7 +83,7 @@ function Buttons({ row, busy, actions }: { row: RowEntity; busy: boolean; action
   );
 }
 
-export default function EntityPopup({ row, growth, growthUnavailable, busy, dark, actions }: PopupProps) {
+export default function EntityPopup({ row, growth, growthUnavailable, busy, dark, scope, actions }: PopupProps) {
   const { onClose } = actions;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -113,7 +115,7 @@ export default function EntityPopup({ row, growth, growthUnavailable, busy, dark
       <div className="space-y-3">
         <section><h4 className={head}>Growth</h4><p>{stateText(growth, growthUnavailable)}</p></section>
         <section><h4 className={head}>Connection to what you track</h4><Connection growth={growth} /></section>
-        {row.entity !== null && <section><h4 className={head}>Latest evidence</h4><Evidence entityId={row.entity.id} /></section>}
+        {row.entity !== null && <section><h4 className={head}>Latest evidence</h4><Evidence entityId={row.entity.id} scope={scope} /></section>}
         {row.candidate !== null && <p>Named in {row.candidate.mentionCount} articles so far.</p>}
         <Buttons row={row} busy={busy} actions={actions} />
       </div>

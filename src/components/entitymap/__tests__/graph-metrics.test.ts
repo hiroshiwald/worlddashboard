@@ -112,6 +112,10 @@ describe("brokers", () => {
     expect(["b", "c"]).toContain(top[0].id);
     expect(top[0].name).toBe(top[0].id);
   });
+  it("returns none for an empty graph (an AI map before tagging)", () => {
+    const g = buildGraph([], [], { hideHubs: false }, NOW);
+    expect(brokers(g, NOW)).toEqual([]);
+  });
   it("defaults the limit to 10", () => {
     const nodes = Array.from({ length: 12 }, (_, i) => node(`n${i}`, 1));
     const g = buildGraph(nodes, [], { hideHubs: false }, NOW);

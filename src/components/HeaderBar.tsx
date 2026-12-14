@@ -5,6 +5,8 @@ import { timeAgo } from "@/lib/date-utils";
 import type { SessionState } from "@/hooks/useSession";
 import PauseActivityButton from "./PauseActivityButton";
 import AdminAuthControl from "./AdminAuthControl";
+import ScopeSwitch from "./ScopeSwitch";
+import type { Scope } from "@/lib/ai/scope";
 
 type TabKey = "brief" | "newsfeed" | "feeds" | "network" | "map" | "developments" | "entities" | "entitymap" | "status";
 
@@ -30,6 +32,8 @@ interface HeaderBarProps {
   lastIngestAt?: string | null;
   refreshState?: "idle" | "collecting" | "fresh";
   session: SessionState;
+  scope: Scope;
+  setScope: (next: Scope) => void;
 }
 
 const STALE_INGEST_MS = 3 * 60 * 60 * 1000;
@@ -184,6 +188,8 @@ export default function HeaderBar({
   lastIngestAt,
   refreshState,
   session,
+  scope,
+  setScope,
 }: HeaderBarProps) {
   return (
     <div className={`shrink-0 z-30 ${t.headerBg}`}>
@@ -245,6 +251,7 @@ export default function HeaderBar({
             ))}
           </select>
 
+          {session.role === "admin" && <ScopeSwitch scope={scope} onChange={setScope} btnClass={t.btnBg} dark={dark} />}
           {session.role === "admin" && <PauseActivityButton btnClass={t.btnBg} />}
           <AdminAuthControl session={session} btnClass={t.btnBg} />
 

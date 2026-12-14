@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, isAdminToken } from "@/lib/server/session";
+import { isAiRequest } from "@/lib/ai/scope";
 
 export const config = { matcher: "/api/:path*" };
 
@@ -20,8 +21,14 @@ export function isGuarded(method: string, pathname: string): boolean {
   return false;
 }
 
+// Admin writes, and every AI request while AI Radar is private (AI-RADAR-PLAN.md 11.1 item 6).
+function needsAdmin(req: NextRequest): boolean {
+  const { pathname, searchParams } = req.nextUrl;
+  return isGuarded(req.method, pathname) || isAiRequest(pathname, searchParams);
+}
+
 export async function middleware(req: NextRequest): Promise<NextResponse> {
-  if (!isGuarded(req.method, req.nextUrl.pathname)) return NextResponse.next();
+  if (!needsAdmin(req)) return NextResponse.next();
 
   const secret = process.env.SESSION_SECRET;
   if (!secret || !process.env.ADMIN_PASSWORD) {

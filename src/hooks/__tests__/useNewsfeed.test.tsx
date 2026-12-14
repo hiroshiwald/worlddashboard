@@ -107,6 +107,39 @@ describe("useNewsfeed", () => {
     expect(result.current.pendingCount).toBe(0);
   });
 
+  it("AI scope sends scope=ai on the page, the growth call, the poll and the next page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchFn = stubFetch((url) => {
+      if (url.includes("after=")) return { body: { items: [item("3")], nextCursor: null, lastIngestAt: null } };
+      if (url.includes("before=")) return { body: { items: [item("2")], nextCursor: null, lastIngestAt: null } };
+      if (url.startsWith("/api/feed")) return { body: { items: [item("1")], nextCursor: "c", lastIngestAt: null } };
+      return { body: { entities: [] } };
+    });
+    const { result } = renderHook(() => useNewsfeed("", "ai"), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    const urls = fetchFn.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.startsWith("/api/entities?sort=growth"))).toBe(true);
+    expect(urls.some((u) => u.includes("after="))).toBe(true);
+    expect(urls.some((u) => u.includes("before="))).toBe(true);
+    expect(urls.every((u) => u.endsWith("&scope=ai"))).toBe(true);
+  });
+
+  it("World sends no scope param", async () => {
+    const fetchFn = stubFetch((url) =>
+      url.startsWith("/api/feed") ? { body: { items: [item("1")], nextCursor: null, lastIngestAt: null } } : { body: { entities: [] } },
+    );
+    const { result } = renderHook(() => useNewsfeed("", "world"), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(fetchFn.mock.calls.every(([u]) => !String(u).includes("scope="))).toBe(true);
+  });
+
   it("normalizes search text to the server's 2..100 range", () => {
     expect(normalizeQuery("  ab ")).toBe("ab");
     expect(normalizeQuery(" a ")).toBeNull();

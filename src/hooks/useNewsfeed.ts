@@ -12,6 +12,7 @@ import {
   type FeedEntity,
 } from "@/components/newsfeed/feed-logic";
 import { useSnapshot } from "@/components/SnapshotContext";
+import { snapshotKey, withScope, type Scope } from "@/lib/ai/scope";
 
 const PAGE_LIMIT = 50;
 const POLL_LIMIT = 100;
@@ -61,10 +62,10 @@ export async function sendJson(method: string, url: string, body: unknown): Prom
   throw new Error(message);
 }
 
-function feedUrl(params: Record<string, string>, q: string | null): string {
+function feedUrl(params: Record<string, string>, q: string | null, scope: Scope): string {
   const search = new URLSearchParams({ limit: String(PAGE_LIMIT), ...params });
   if (q !== null) search.set("q", q);
-  return `/api/feed?${search}`;
+  return withScope(`/api/feed?${search}`, scope);
 }
 
 /** Trimmed search text the server accepts, else null (too short or too long: show the plain feed). */
@@ -107,15 +108,15 @@ function parseGrowth(raw: unknown): Record<string, EntityGrowth> {
 
 /** Growth state per entity id, from the Entities list sorted by growth.
  * `unavailable` is true when that call failed; the feed still works. */
-function useGrowth() {
+function useGrowth(scope: Scope) {
   // The last growth map is drawn at once on return; the reload replaces it.
-  const [saved, save] = useSnapshot<Record<string, EntityGrowth>>("newsfeed-growth");
+  const [saved, save] = useSnapshot<Record<string, EntityGrowth>>(snapshotKey("newsfeed-growth", scope));
   const [growth, setGrowth] = useState<Record<string, EntityGrowth>>(saved ?? {});
   const [unavailable, setUnavailable] = useState(false);
   const fromCopy = useRef(saved !== undefined);
   const load = useCallback(async () => {
     try {
-      const fresh = parseGrowth(await getJson(`/api/entities?sort=growth&limit=${GROWTH_LIMIT}`));
+      const fresh = parseGrowth(await getJson(withScope(`/api/entities?sort=growth&limit=${GROWTH_LIMIT}`, scope)));
       fromCopy.current = false;
       setGrowth(fresh);
       save(fresh);
@@ -125,7 +126,7 @@ function useGrowth() {
       // A copy still on screen stays without the "unavailable" notice.
       if (!fromCopy.current) setUnavailable(true);
     }
-  }, [save]);
+  }, [save, scope]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -152,11 +153,11 @@ interface FeedSnapshot {
   lastIngestAt: string | null;
 }
 
-function usePages(q: string | null): Pages {
+function usePages(q: string | null, scope: Scope): Pages {
   // One slot: what the plain feed (no search) showed, including the reader's own
   // Track/Ignore changes. Everything loaded is saved; the reload on mount
   // replaces it with page 1. Never used or written while a search is active.
-  const [saved, save] = useSnapshot<FeedSnapshot>("newsfeed");
+  const [saved, save] = useSnapshot<FeedSnapshot>(snapshotKey("newsfeed", scope));
   const start = q === null ? saved : undefined;
   const [items, setItems] = useState<FeedArticle[]>(start?.items ?? []);
   const [nextCursor, setNextCursor] = useState<string | null>(start?.nextCursor ?? null);
@@ -179,7 +180,7 @@ function usePages(q: string | null): Pages {
     if (!background) setLoading(true);
     setError(null);
     try {
-      const page = parseFeedResponse(await getJson(feedUrl({}, q)));
+      const page = parseFeedResponse(await getJson(feedUrl({}, q, scope)));
       if (mine !== generation.current) return;
       fromCopy.current = false;
       itemsQuery.current = q;
@@ -195,14 +196,14 @@ function usePages(q: string | null): Pages {
     } finally {
       if (mine === generation.current) setLoading(false);
     }
-  }, [q]);
+  }, [q, scope]);
 
   const loadMore = useCallback(async () => {
     if (nextCursor === null) return;
     const mine = generation.current;
     setLoadingMore(true);
     try {
-      const page = parseFeedResponse(await getJson(feedUrl({ before: nextCursor }, q)));
+      const page = parseFeedResponse(await getJson(feedUrl({ before: nextCursor }, q, scope)));
       if (mine !== generation.current) return;
       setItems((prev) => [...prev, ...page.items.filter((a) => !prev.some((p) => p.id === a.id))]);
       setNextCursor(page.nextCursor);
@@ -211,7 +212,7 @@ function usePages(q: string | null): Pages {
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, q]);
+  }, [nextCursor, q, scope]);
 
   useEffect(() => {
     void reload();
@@ -227,7 +228,7 @@ function usePages(q: string | null): Pages {
 
 /** Polls ?after=<newest> every 60 s while visible and not paused. Held
  * articles wait in `pending` until showPending; the list never moves on its own. */
-function usePolling(pages: Pages, searching: boolean) {
+function usePolling(pages: Pages, searching: boolean, scope: Scope) {
   const [pending, setPending] = useState<FeedArticle[]>([]);
   const [paused, setPaused] = useState(false);
   const [pollError, setPollError] = useState(false);
@@ -239,7 +240,7 @@ function usePolling(pages: Pages, searching: boolean) {
     const newest = latest.current.pending[0] ?? latest.current.items[0];
     if (newest === undefined || searching) return;
     try {
-      const page = parseFeedResponse(await getJson(feedUrl({ after: cursorOf(newest), limit: String(POLL_LIMIT) }, null)));
+      const page = parseFeedResponse(await getJson(feedUrl({ after: cursorOf(newest), limit: String(POLL_LIMIT) }, null, scope)));
       setPending((prev) => mergeNewer(prev, page.items));
       setLastIngestAt(page.lastIngestAt);
       setPollError(false);
@@ -247,7 +248,7 @@ function usePolling(pages: Pages, searching: boolean) {
       console.warn("newsfeed: poll failed", err);
       setPollError(true);
     }
-  }, [setLastIngestAt, searching]);
+  }, [setLastIngestAt, searching, scope]);
 
   useEffect(() => {
     if (paused) return undefined;
@@ -314,12 +315,13 @@ function useActions(pages: Pages, reloadGrowth: () => Promise<void>) {
   return { busy, actionError, setEntityStatus, trackCandidate, dismissCandidate };
 }
 
-/** `searchText` is the raw header input; the server searches all stored articles. */
-export function useNewsfeed(searchText = "") {
+/** `searchText` is the raw header input; the server searches all stored articles.
+ * In AI scope every request (pages, poll, growth) carries scope=ai. */
+export function useNewsfeed(searchText = "", scope: Scope = "world") {
   const { typed, q } = useDebouncedQuery(searchText);
-  const pages = usePages(q);
-  const { growth, growthUnavailable, reloadGrowth } = useGrowth();
-  const polling = usePolling(pages, q !== null);
+  const pages = usePages(q, scope);
+  const { growth, growthUnavailable, reloadGrowth } = useGrowth(scope);
+  const polling = usePolling(pages, q !== null, scope);
   const actions = useActions(pages, reloadGrowth);
   return {
     items: pages.items,
@@ -341,7 +343,7 @@ export function useNewsfeed(searchText = "") {
 }
 
 /** Latest articles for the popup's evidence list. Skips ids that are not database entities. */
-export function useEntityEvidence(entityId: string | null) {
+export function useEntityEvidence(entityId: string | null, scope: Scope) {
   const [articles, setArticles] = useState<EntityDetailArticle[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -352,7 +354,7 @@ export function useEntityEvidence(entityId: string | null) {
     if (entityId === null || !/^\d+$/.test(entityId)) return undefined;
     let cancelled = false;
     setLoading(true);
-    getJson(`/api/entities/${entityId}`)
+    getJson(withScope(`/api/entities/${entityId}`, scope))
       .then((data) => {
         const list = (data as { articles?: unknown }).articles;
         if (!Array.isArray(list)) throw new Error("entity: response has no articles array");
@@ -367,7 +369,7 @@ export function useEntityEvidence(entityId: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [entityId]);
+  }, [entityId, scope]);
 
   return { articles, loading, error };
 }

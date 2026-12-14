@@ -3,6 +3,7 @@ import { getSql } from "@/lib/server/db";
 import type { Sql, SqlRow } from "@/lib/server/db";
 import { toEntityAdminJson, loadMentionsInWindow, loadSourcesInWindow, attachEntityRoles } from "@/lib/server/entity-admin";
 import { isLevel, setLevel, type Level, type SnoozeDates } from "@/lib/server/names";
+import { parseScope, ScopeParamError } from "@/lib/ai/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -52,12 +53,14 @@ async function loadHourlySeries(sql: Sql, id: number) {
   }));
 }
 
-async function loadRecentArticles(sql: Sql, id: number) {
+/** With `ai` (?scope=ai), AI articles only. The rest of the dossier stays global. */
+async function loadRecentArticles(sql: Sql, id: number, ai: boolean) {
   const rows = await sql`
     SELECT a.id, a.title, a.link, a.source_name, a.published_at, a.first_seen_at
     FROM article_entities ae
     JOIN articles a ON a.id = ae.article_id
     WHERE ae.entity_id = ${id} AND a.dup_group_id IS NULL
+      AND (${ai}::boolean IS FALSE OR a.is_ai IS TRUE)
     ORDER BY COALESCE(a.published_at, a.first_seen_at) DESC
     LIMIT ${RECENT_ARTICLES_LIMIT}
   `;
@@ -145,6 +148,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: "Invalid entity id" }, { status: 400 });
   }
+  let ai: boolean;
+  try {
+    ai = parseScope(new URL(req.url).searchParams) === "ai";
+  } catch (err) {
+    if (err instanceof ScopeParamError) return NextResponse.json({ error: err.message }, { status: 400 });
+    throw err;
+  }
 
   const sql = getSql();
   const entityRows = await sql`
@@ -159,7 +169,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   const [series, articles, edges, outgoing, incoming, activity, [entityWithRole]] = await Promise.all([
     loadHourlySeries(sql, id),
-    loadRecentArticles(sql, id),
+    loadRecentArticles(sql, id, ai),
     loadTopEdges(sql, id),
     loadOutgoingRelations(sql, id),
     loadIncomingRelations(sql, id),

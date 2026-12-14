@@ -11,11 +11,14 @@ import SidePanel from "./SidePanel";
 import { noveltyView, type NoveltyOptions } from "./novelty";
 import { replayLabel } from "./replay";
 import type { MapData } from "./model";
+import AiEmptyState from "../AiEmptyState";
+import type { Scope } from "@/lib/ai/scope";
 
 // sigma needs WebGL, so the view loads in the browser only.
 const UniverseGraph = dynamic(() => import("./UniverseGraph"), { ssr: false });
 
 export interface EntityMapTabProps {
+  scope: Scope;
   dark: boolean;
   focus: MapFocus;
 }
@@ -27,8 +30,8 @@ function updatedAgo(iso: string): string {
   return `Updated ${Math.round(minutes / 60)} h ago`;
 }
 
-export default function EntityMapTab({ dark, focus }: EntityMapTabProps) {
-  const state = useEntityMap(focus);
+export default function EntityMapTab({ scope, dark, focus }: EntityMapTabProps) {
+  const state = useEntityMap(focus, scope);
   const muted = dark ? "text-slate-400" : "text-gray-500";
   const { load } = state;
   if (load.status === "loading") return <p className={`p-4 text-sm ${muted}`} role="status">Loading the entity map...</p>;
@@ -56,7 +59,7 @@ const NO_ITEMS: EmergingItem[] = [];
 
 function Loaded({ dark, data, generatedAt, state }: LoadedProps) {
   const [opts, setOpts] = useState<NoveltyOptions>(DEFAULTS);
-  const emerging = useEmerging(opts.days);
+  const emerging = useEmerging(opts.days, state.scope);
   const now = useMemo(() => new Date(generatedAt), [generatedAt]);
   const items = emerging.load.status === "ready" ? emerging.visible : NO_ITEMS;
   const view = useMemo(() => noveltyView(data, items, opts, now), [data, items, opts, now]);
@@ -67,7 +70,7 @@ function Loaded({ dark, data, generatedAt, state }: LoadedProps) {
       <Toolbar opts={opts} onChange={setOpts} followedCount={view.followedCount} replay={replay} updated={updatedAgo(generatedAt)} dark={dark} />
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className={`rounded border ${dark ? "border-slate-700" : "border-gray-200"}`}>
-          <Status dark={dark} emerging={emerging} empty={graph.order === 0} />
+          <Status dark={dark} emerging={emerging} empty={graph.order === 0} scope={state.scope} />
           {graph.order > 0 && (
             <UniverseGraph
               dark={dark} graph={graph} communities={view.communities} firstSeen={view.firstSeen}
@@ -135,7 +138,7 @@ function Toolbar({ dark, opts, onChange, followedCount, replay, updated }: Toolb
   );
 }
 
-function Status({ dark, emerging, empty }: { dark: boolean; emerging: EmergingState; empty: boolean }) {
+function Status({ dark, emerging, empty, scope }: { dark: boolean; emerging: EmergingState; empty: boolean; scope: Scope }) {
   const muted = dark ? "text-slate-400" : "text-gray-500";
   const { load } = emerging;
   return (
@@ -146,7 +149,8 @@ function Status({ dark, emerging, empty }: { dark: boolean; emerging: EmergingSt
           <button type="button" className="underline" onClick={emerging.reload}>Try again</button></span>
       )}
       {load.status === "ready" && emerging.visible.length === 0 && <span data-testid="universe-empty">No new names in the last {load.data.days} days.</span>}
-      {empty && <p className="p-1 text-sm">No entities to show yet.</p>}
+      {empty && scope === "world" && <p className="p-1 text-sm">No entities to show yet.</p>}
+      {empty && scope === "ai" && <AiEmptyState subject="names from AI articles on the map" dark={dark} />}
     </div>
   );
 }

@@ -90,6 +90,26 @@ describe("GET /api/articles", () => {
     expect(calls.some((c) => c.query.includes("cluster_size"))).toBe(true);
   });
 
+  it("returns isAi true only for is_ai TRUE rows (NULL and false read as false)", async () => {
+    const now = new Date();
+    const head = (id: number, isAi: boolean | null): SqlRow => ({
+      id, title: `Story ${id}`, link: `https://a.example.com/${id}`, published_at: now, first_seen_at: now,
+      source_name: "Source A", source_category: "world", source_tier: "1", summary: "", image_url: "",
+      is_ai: isAi, updated_at: now, cluster_size: 1,
+    });
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("last_ingest_at")) return [{ count: 3, last_ingest_at: now }];
+      if (call.query.includes("cluster_updates")) return [head(1, true), head(2, false), head(3, null)];
+      return [];
+    });
+    currentSql = sql;
+
+    const body = await (await GET(getRequest("http://localhost/api/articles"))).json();
+
+    expect(body.items.map((i: { isAi: boolean }) => i.isAi)).toEqual([true, false, false]);
+    expect(calls.find((c) => c.query.includes("cluster_updates"))?.query).toContain("h.is_ai");
+  });
+
   it("sorts by cu.updated_at DESC, not by publish time", async () => {
     const now = new Date();
     const { sql, calls } = makeMockSql((call) => {

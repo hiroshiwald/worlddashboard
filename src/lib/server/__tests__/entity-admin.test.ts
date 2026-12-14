@@ -15,7 +15,7 @@ import type { Sql, SqlRow } from "../db";
 /** Row-shape-specific queries added for growth/sources/nearestTracked; the
  * single-rowset mock must not answer them with entity rows. */
 function isFactsQuery(query: string): boolean {
-  return query.includes("bucket, mentions") || query.includes("volume_mentions") || query.includes("entity_edges") || query.includes("AS article_count");
+  return query.includes("bucket, mentions") || query.includes("AS bucket") || query.includes("volume_mentions") || query.includes("entity_edges") || query.includes("AS article_count") || query.includes("ai_mentions");
 }
 
 function makeMockSql(rows: SqlRow[]) {
@@ -248,6 +248,26 @@ describe("searchEntities", () => {
   it("rejects an invalid fame value", async () => {
     const { sql } = makeMockSql([]);
     await expect(searchEntities(sql, { fame: "bogus" })).rejects.toThrow(ValidationError);
+  });
+
+  it("in AI scope keeps only entities linked to an article tagged AI", async () => {
+    const rows = [entityRow({ id: 1, canonical_name: "OpenAI" }), entityRow({ id: 2, canonical_name: "Kremlin" })];
+    const { sql, calls } = makeHandlerMockSql((query) => {
+      if (isFactsQuery(query)) return [];
+      if (query.includes("a.is_ai IS TRUE")) return [{ entity_id: 1 }];
+      if (query.includes("FROM entities")) return rows;
+      return [];
+    });
+    const result = await searchEntities(sql, { ai: true });
+    expect(result.total).toBe(1);
+    expect(result.entities[0].id).toBe(1);
+    expect(calls.some((c) => c.query.includes("a.is_ai IS TRUE"))).toBe(true);
+  });
+
+  it("in World scope sends no AI query", async () => {
+    const { sql, calls } = makeMockSql([entityRow({ id: 1, canonical_name: "Kremlin" })]);
+    await searchEntities(sql, {});
+    expect(calls.some((c) => c.query.includes("is_ai"))).toBe(false);
   });
 
   it("defaults limit to 50 and offset to 0", async () => {
@@ -515,7 +535,7 @@ describe("loadEntityStats", () => {
         newest_checked_at: "2026-07-01T00:00:00Z",
       },
     ]);
-    const stats = await loadEntityStats(sql);
+    const stats = await loadEntityStats(sql, false);
     expect(stats.parkedCount).toBe(1);
     expect(stats.neverCheckedCount).toBe(2);
     expect(stats.unknownCount).toBe(3);
@@ -535,7 +555,7 @@ describe("loadEntityStats", () => {
         newest_checked_at: null,
       },
     ]);
-    const stats = await loadEntityStats(sql);
+    const stats = await loadEntityStats(sql, false);
     expect(stats).toEqual({
       totalTracked: 0,
       famousCount: 0,
@@ -549,6 +569,20 @@ describe("loadEntityStats", () => {
     });
   });
 
+  it("binds the AI flag: false counts every entity, true only those in an AI article", async () => {
+    const zero = {
+      total_tracked: "0", famous_count: "0", not_famous_count: "0", unknown_count: "0",
+      parked_count: "0", never_checked_count: "0", locked_count: "0",
+      oldest_checked_at: null, newest_checked_at: null,
+    };
+    const { sql, calls } = makeMockSql([zero]);
+    await loadEntityStats(sql, false);
+    await loadEntityStats(sql, true);
+    expect(calls[0].query).toContain("a.is_ai IS TRUE");
+    expect(calls[0].values).toEqual([false]);
+    expect(calls[1].values).toEqual([true]);
+  });
+
   it("is a single query", async () => {
     const { sql, calls } = makeMockSql([
       {
@@ -557,7 +591,7 @@ describe("loadEntityStats", () => {
         oldest_checked_at: null, newest_checked_at: null,
       },
     ]);
-    await loadEntityStats(sql);
+    await loadEntityStats(sql, false);
     expect(calls).toHaveLength(1);
   });
 });

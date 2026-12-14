@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MapFocus } from "@/hooks/useDashboardTable";
 import { useSnapshot } from "@/components/SnapshotContext";
+import { snapshotKey, withScope, type Scope } from "@/lib/ai/scope";
 import type { GraphResponse } from "@/lib/server/graph";
 import {
   buildMapData, liveGraph, parseGraph, traceConnection,
@@ -14,8 +15,8 @@ export type GraphLoad =
   | { status: "error"; message: string; notConfigured: boolean }
   | { status: "ready"; graph: GraphResponse };
 
-async function fetchGraph(): Promise<GraphResponse> {
-  const res = await fetch("/api/graph", { cache: "no-store" });
+async function fetchGraph(scope: Scope): Promise<GraphResponse> {
+  const res = await fetch(withScope("/api/graph", scope), { cache: "no-store" });
   if (res.status === 503) throw new Error("The database is not configured yet.");
   if (!res.ok) throw new Error(`Failed to load the entity graph (${res.status})`);
   return parseGraph(await res.json());
@@ -24,14 +25,15 @@ async function fetchGraph(): Promise<GraphResponse> {
 export interface EvidenceArticle { id: number; title: string; link: string; sourceName: string }
 export type Evidence = { status: "loading" } | { status: "error" } | { status: "ready"; articles: EvidenceArticle[] };
 
-/** Recent articles for one entity, from the existing entity detail endpoint. */
-export function useEntityArticles(id: string | null): Evidence | null {
+/** Recent articles for one entity, from the existing entity detail endpoint
+ * (AI articles only in AI scope). */
+export function useEntityArticles(id: string | null, scope: Scope): Evidence | null {
   const [state, setState] = useState<{ id: string; ev: Evidence } | null>(null);
   useEffect(() => {
     if (id === null) return;
     let live = true;
     setState({ id, ev: { status: "loading" } });
-    fetch(`/api/entities/${encodeURIComponent(id)}`, { cache: "no-store" })
+    fetch(withScope(`/api/entities/${encodeURIComponent(id)}`, scope), { cache: "no-store" })
       .then((res) => {
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
@@ -46,7 +48,7 @@ export function useEntityArticles(id: string | null): Evidence | null {
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, scope]);
   if (id === null || state === null || state.id !== id) return null;
   return state.ev;
 }
@@ -57,8 +59,9 @@ export function sameGraph(a: GraphResponse, b: GraphResponse): boolean {
   return JSON.stringify([a.nodes, a.edges]) === JSON.stringify([b.nodes, b.edges]);
 }
 
-export function useEntityMap(focus: MapFocus) {
-  const [saved, save] = useSnapshot<GraphResponse>("graph");
+/** In AI scope the graph request carries scope=ai and the copy has its own slot. */
+export function useEntityMap(focus: MapFocus, scope: Scope) {
+  const [saved, save] = useSnapshot<GraphResponse>(snapshotKey("graph", scope));
   const [load, setLoad] = useState<GraphLoad>(() => (saved === undefined ? { status: "loading" } : { status: "ready", graph: saved }));
   const [selected, setSelected] = useState<string | null>(null); // clicked Universe node: entity id or EmergingItem key
   const [from, setFrom] = useState("");
@@ -70,7 +73,7 @@ export function useEntityMap(focus: MapFocus) {
   // failure keeps the copy (logged); without one it shows loading and errors.
   const reload = useCallback(() => {
     setLoad((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
-    fetchGraph().then(
+    fetchGraph(scope).then(
       (graph) => {
         save(graph);
         const prev = shown.current;
@@ -85,7 +88,7 @@ export function useEntityMap(focus: MapFocus) {
         setLoad({ status: "error", message: e.message, notConfigured: /not configured/.test(e.message) });
       },
     );
-  }, [save]);
+  }, [save, scope]);
   useEffect(reload, [reload]);
 
   const data: MapData | null = useMemo(() => {
@@ -114,7 +117,7 @@ export function useEntityMap(focus: MapFocus) {
     return () => window.removeEventListener("keydown", onKey);
   }, [up]);
 
-  return { load, reload, data, selected, from, to, trace, select: setSelected, setFrom, setTo, up };
+  return { scope, load, reload, data, selected, from, to, trace, select: setSelected, setFrom, setTo, up };
 }
 
 export type EntityMapState = ReturnType<typeof useEntityMap>;

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FeedState, FeedStatusReport } from "@/lib/server/feed-status";
+import { withScope, type Scope } from "@/lib/ai/scope";
 
 export type FeedStatusLoad =
   | { status: "loading" }
@@ -65,8 +66,8 @@ export function parseFeedStatus(data: unknown): FeedStatusReport {
   return obj as unknown as FeedStatusReport;
 }
 
-async function fetchFeedStatus(): Promise<FeedStatusReport> {
-  const res = await fetch("/api/feed-status", { cache: "no-store" });
+async function fetchFeedStatus(scope: Scope): Promise<FeedStatusReport> {
+  const res = await fetch(withScope("/api/feed-status", scope), { cache: "no-store" });
   if (res.status === 503) throw new Error("The database is not configured yet.");
   if (!res.ok) throw new Error(`Failed to load feed status (${res.status})`);
   return parseFeedStatus(await res.json());
@@ -80,14 +81,15 @@ function keepReport(current: FeedStatusLoad): FeedStatusLoad {
 
 /** Loads the report on mount, on reload(), and each time dataVersion changes
  * (the dashboard sets a new one after each collection run it sees). Only the
- * newest request may set the state: an older, slower answer is dropped. */
-export function useFeedStatus(dataVersion: string | null) {
+ * newest request may set the state: an older, slower answer is dropped.
+ * In AI scope the server keeps the category "AI" feeds only. */
+export function useFeedStatus(dataVersion: string | null, scope: Scope) {
   const [load, setLoad] = useState<FeedStatusLoad>({ status: "loading" });
   const latest = useRef(0);
   const reload = useCallback((): Promise<void> => {
     const id = ++latest.current;
     setLoad(keepReport);
-    return fetchFeedStatus().then(
+    return fetchFeedStatus(scope).then(
       (report) => {
         if (id === latest.current) setLoad({ status: "ready", report });
       },
@@ -95,7 +97,7 @@ export function useFeedStatus(dataVersion: string | null) {
         if (id === latest.current) setLoad({ status: "error", message: e.message });
       },
     );
-  }, []);
+  }, [scope]);
   useEffect(() => {
     // Detached: both outcomes land in state.
     void reload();

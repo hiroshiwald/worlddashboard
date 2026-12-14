@@ -2160,5 +2160,145 @@
     "url": "https://www.gov.uk/government/organisations/ministry-of-defence.atom",
     "notes": "UK Ministry of Defence - direct Atom feed",
     "status": "live"
+  },
+  {
+    "id": 216,
+    "name": "OpenAI News",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://openai.com/news/rss.xml",
+    "notes": "OpenAI announcements, research and product news",
+    "status": "live"
+  },
+  {
+    "id": 217,
+    "name": "OpenAI Release Notes",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://openai.com/products/release-notes/rss.xml",
+    "notes": "OpenAI product and model release notes",
+    "status": "live"
+  },
+  {
+    "id": 218,
+    "name": "Google DeepMind Blog",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://deepmind.google/blog/rss.xml",
+    "notes": "Google DeepMind research and model announcements (gzip response)",
+    "status": "live"
+  },
+  {
+    "id": 219,
+    "name": "Google Research Blog",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://research.google/blog/rss/",
+    "notes": "Google Research papers and AI research posts",
+    "status": "live"
+  },
+  {
+    "id": 220,
+    "name": "Microsoft Research",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://www.microsoft.com/en-us/research/feed/",
+    "notes": "Microsoft Research blog, much of it AI",
+    "status": "live"
+  },
+  {
+    "id": 221,
+    "name": "Hugging Face Blog",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://huggingface.co/blog/feed.xml",
+    "notes": "Hugging Face model, library and open-model posts",
+    "status": "live"
+  },
+  {
+    "id": 222,
+    "name": "Sakana AI",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Primary",
+    "url": "https://sakana.ai/feed",
+    "notes": "Sakana AI research lab, Tokyo; some titles in Japanese",
+    "status": "live"
+  },
+  {
+    "id": 223,
+    "name": "Simon Willison's Weblog",
+    "category": "AI",
+    "type": "Atom",
+    "tier": "Tier 3 - Specialized",
+    "url": "https://simonwillison.net/atom/everything/",
+    "notes": "Daily notes on LLMs and AI tools",
+    "status": "live"
+  },
+  {
+    "id": 224,
+    "name": "Import AI",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 3 - Specialized",
+    "url": "https://importai.substack.com/feed",
+    "notes": "Jack Clark's weekly AI research newsletter",
+    "status": "live"
+  },
+  {
+    "id": 225,
+    "name": "Interconnects",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 3 - Specialized",
+    "url": "https://www.interconnects.ai/feed",
+    "notes": "Nathan Lambert on AI models, training and open models",
+    "status": "live"
+  },
+  {
+    "id": 226,
+    "name": "ChinAI",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 3 - Specialized",
+    "url": "https://feeds.type3.audio/chinai-newsletter.rss",
+    "notes": "Jeffrey Ding's weekly newsletter on AI in China",
+    "status": "live"
+  },
+  {
+    "id": 227,
+    "name": "The Decoder",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 3 - Specialized",
+    "url": "https://the-decoder.com/feed/",
+    "notes": "AI news site",
+    "status": "live"
+  },
+  {
+    "id": 228,
+    "name": "MIT Technology Review AI",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 2 - Major Outlet",
+    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+    "notes": "MIT Technology Review, artificial intelligence topic",
+    "status": "live"
+  },
+  {
+    "id": 229,
+    "name": "Hacker News AI 100+",
+    "category": "AI",
+    "type": "RSS",
+    "tier": "Tier 4 - Aggregator/Blog",
+    "url": "https://hnrss.org/newest?q=AI&points=100",
+    "notes": "Hacker News stories matching AI with 100 or more points (hnrss.org)",
+    "status": "live"
   }
 ]
