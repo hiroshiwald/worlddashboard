@@ -18,6 +18,7 @@ import {
   FeedParamError,
   type FeedParams,
 } from "../feed";
+import { ScopeParamError } from "../../ai/scope";
 import type { SqlRow } from "../db";
 import { buildCandidateMatcher } from "../../candidate-match";
 
@@ -52,7 +53,7 @@ describe("cursor", () => {
 
 describe("parseFeedParams", () => {
   it("defaults to limit 50 and no cursors", () => {
-    expect(parse("")).toEqual({ limit: 50, before: null, after: null, q: null });
+    expect(parse("")).toEqual({ limit: 50, before: null, after: null, q: null, scope: "world" });
   });
 
   it("accepts limit bounds", () => {
@@ -77,6 +78,11 @@ describe("parseFeedParams", () => {
 
   it("rejects a bad cursor", () => {
     expect(() => parse("before=!!!")).toThrow(FeedParamError);
+  });
+
+  it("reads scope=ai and refuses any other scope", () => {
+    expect(parse("scope=ai").scope).toBe("ai");
+    expect(() => parse("scope=world")).toThrow(ScopeParamError);
   });
 });
 
@@ -151,7 +157,7 @@ describe("row shaping", () => {
 
 describe("paginate", () => {
   const rows: SqlRow[] = [3, 2, 1].map((id) => ({ id, first_seen_at: new Date(ISO) }));
-  const base: FeedParams = { limit: 2, before: null, after: null, q: null };
+  const base: FeedParams = { limit: 2, before: null, after: null, q: null, scope: "world" };
 
   it("trims the probe row and emits a cursor at the last kept row", () => {
     const { pageRows, nextCursor } = paginate(rows, base);
@@ -320,12 +326,51 @@ describe("loadFeed with q", () => {
       calls.push({ text: strings.join("?"), values });
       return /FROM articles a/.test(strings.join("")) ? [row, { ...row, id: "0" }] : [];
     });
-    const result = await loadFeed(sql, { limit: 1, before: null, after: null, q: "50%" });
+    const result = await loadFeed(sql, { limit: 1, before: null, after: null, q: "50%", scope: "world" });
     const search = calls.find((c) => c.text.includes("FROM articles a")) as { text: string; values: unknown[] };
     expect(search.text).toContain("ILIKE");
     expect(search.values).toContain("%50\\%%");
     expect(search.values).toContain(2);
     expect(search.text).not.toContain("50");
+    expect(result.items).toHaveLength(1);
+    expect(result.nextCursor).not.toBeNull();
+  });
+});
+
+describe("loadFeed scope", () => {
+  const row = { id: "1", title: "T", link: "l", source_name: "s", source_category: "c", first_seen_at: ISO, published_at: null, title_en: null, summary: null };
+  const cursor = { firstSeenAt: ISO, id: "7" };
+
+  async function articleQuery(params: FeedParams): Promise<{ text: string; values: unknown[] }> {
+    const calls: { text: string; values: unknown[] }[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push({ text: strings.join("?"), values });
+      return [];
+    });
+    await loadFeed(sql, params);
+    return calls.find((c) => /summary\s+FROM articles/.test(c.text)) as { text: string; values: unknown[] };
+  }
+
+  it.each([
+    ["plain page", { before: null, after: null, q: null }],
+    ["before cursor", { before: cursor, after: null, q: null }],
+    ["after cursor (poll)", { before: null, after: cursor, q: null }],
+    ["search", { before: null, after: null, q: "chips" }],
+  ])("adds is_ai IS TRUE to the %s query, bound true for AI and false for World", async (_label, page) => {
+    const ai = await articleQuery({ limit: 5, ...page, scope: "ai" });
+    expect(ai.text).toContain("::boolean IS FALSE OR");
+    expect(ai.text).toContain("is_ai IS TRUE");
+    expect(ai.values).toContain(true);
+    const world = await articleQuery({ limit: 5, ...page, scope: "world" });
+    expect(world.values).toContain(false);
+    expect(world.values).not.toContain(true);
+  });
+
+  it("keeps the probe row and cursor logic in AI scope", async () => {
+    const sql = vi.fn(async (strings: TemplateStringsArray) =>
+      (/FROM articles WHERE/.test(strings.join("")) ? [row, { ...row, id: "0" }] : []),
+    );
+    const result = await loadFeed(sql, { limit: 1, before: null, after: null, q: null, scope: "ai" });
     expect(result.items).toHaveLength(1);
     expect(result.nextCursor).not.toBeNull();
   });

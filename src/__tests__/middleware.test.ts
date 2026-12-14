@@ -101,4 +101,31 @@ describe("middleware", () => {
       expect(res.status).toBe(200);
     }
   });
+
+  it.each([
+    "/api/feed?scope=ai",
+    "/api/feed?limit=5&scope=ai",
+    "/api/entities?sort=growth&scope=ai",
+    "/api/graph?scope=ai",
+    "/api/emerging?days=7&scope=ai",
+    "/api/feed-status?scope=ai",
+    "/api/entities/12?scope=ai",
+    "/api/ai/tagging",
+  ])("returns 401 for GET %s without the admin cookie", async (path) => {
+    const res = await middleware(req("GET", path));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Admin login required" });
+  });
+
+  it("passes an AI read with a valid cookie", async () => {
+    const res = await middleware(req("GET", "/api/feed?scope=ai", await validCookie()));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("leaves World reads open: no scope, or a scope value that is not ai", async () => {
+    for (const path of ["/api/feed", "/api/graph", "/api/feed?scope=world", "/api/aim"]) {
+      expect((await middleware(req("GET", path))).status).toBe(200);
+    }
+  });
 });

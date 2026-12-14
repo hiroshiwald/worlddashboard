@@ -3,6 +3,7 @@ import { attachEntityRoles, type EntityRole } from "./entity-admin";
 import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
 import { buildCandidateMatcher, foldText, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
+import { parseScope, type Scope } from "../ai/scope";
 
 export class FeedParamError extends Error {}
 
@@ -55,6 +56,8 @@ export interface FeedParams {
   after: Cursor | null;
   /** Trimmed search text, 2..MAX_QUERY_LEN chars; null when not searching. */
   q: string | null;
+  /** "ai" keeps only articles tagged is_ai, in every query below. */
+  scope: Scope;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -120,6 +123,7 @@ export function parseFeedParams(params: URLSearchParams): FeedParams {
     before: beforeRaw === null ? null : decodeCursor(beforeRaw),
     after: afterRaw === null ? null : decodeCursor(afterRaw),
     q,
+    scope: parseScope(params),
   };
 }
 
@@ -280,6 +284,7 @@ export function groupEntitiesByArticle(
  * match literally, with no stemming or stop words. */
 async function searchArticlePage(sql: Sql, q: string, params: FeedParams): Promise<SqlRow[]> {
   const pattern = toLikePattern(q);
+  const ai = params.scope === "ai";
   const seenAt = params.before ? params.before.firstSeenAt : null;
   const id = params.before ? params.before.id : null;
   // Two id lookups joined by UNION, not one OR: the text arm can use the
@@ -294,19 +299,24 @@ async function searchArticlePage(sql: Sql, q: string, params: FeedParams): Promi
     SELECT a.id, a.title, a.link, a.source_name, a.source_category, a.first_seen_at, a.published_at, a.title_en, a.summary
     FROM articles a
     WHERE a.id IN (SELECT id FROM hits)
+      AND (${ai}::boolean IS FALSE OR a.is_ai IS TRUE)
       AND (${seenAt}::timestamptz IS NULL OR (a.first_seen_at, a.id) < (${seenAt}::timestamptz, ${id}::bigint))
     ORDER BY a.first_seen_at DESC, a.id DESC LIMIT ${params.limit + 1}`;
 }
 
-/** Fetches limit+1 rows so the caller can tell whether another page exists. */
+/** Fetches limit+1 rows so the caller can tell whether another page exists.
+ * In AI scope every branch adds is_ai IS TRUE; with ai false that condition
+ * folds away, so World plans stay as they were. */
 async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> {
   if (params.q !== null) return searchArticlePage(sql, params.q, params);
   const fetchCount = params.limit + 1;
+  const ai = params.scope === "ai";
   if (params.before) {
     const { firstSeenAt, id } = params.before;
     return sql`SELECT id, title, link, source_name, source_category, first_seen_at, published_at, title_en, summary
       FROM articles
       WHERE (first_seen_at, id) < (${firstSeenAt}::timestamptz, ${id}::bigint)
+        AND (${ai}::boolean IS FALSE OR is_ai IS TRUE)
       ORDER BY first_seen_at DESC, id DESC LIMIT ${fetchCount}`;
   }
   if (params.after) {
@@ -317,11 +327,13 @@ async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> 
         SELECT id, title, link, source_name, source_category, first_seen_at, published_at, title_en, summary
         FROM articles
         WHERE (first_seen_at, id) > (${firstSeenAt}::timestamptz, ${id}::bigint)
+          AND (${ai}::boolean IS FALSE OR is_ai IS TRUE)
         ORDER BY first_seen_at ASC, id ASC LIMIT ${params.limit}
       ) newer ORDER BY first_seen_at DESC, id DESC`;
   }
   return sql`SELECT id, title, link, source_name, source_category, first_seen_at, published_at, title_en, summary
-    FROM articles ORDER BY first_seen_at DESC, id DESC LIMIT ${fetchCount}`;
+    FROM articles WHERE (${ai}::boolean IS FALSE OR is_ai IS TRUE)
+    ORDER BY first_seen_at DESC, id DESC LIMIT ${fetchCount}`;
 }
 
 async function loadArticleEntities(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {

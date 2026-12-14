@@ -116,6 +116,21 @@ describe("persistArticles", () => {
     expect(publishedAtArray).toEqual(["2026-07-15T12:34:56.000Z"]);
   });
 
+  it("writes is_ai on insert: true for an AI source or an AI title, false otherwise", async () => {
+    const items = [
+      makeItem({ sourceCategory: "AI", title: "Weekly roundup" }),
+      makeItem({ title: "OpenAI ships a new model" }),
+      makeItem({ title: "Rain expected over the weekend" }),
+    ];
+    const { sql, calls } = makeMockSql(() => []);
+
+    await persistArticles(sql, items);
+
+    const insertCall = calls.find((c) => c.query.includes("INSERT INTO articles"));
+    expect(insertCall!.query).toContain("image_url, is_ai");
+    expect(insertCall!.values[10]).toEqual([true, true, false]);
+  });
+
   it("returns zero inserted/duplicates for an empty item list without querying", async () => {
     const { sql, calls } = makeMockSql(() => []);
     const result = await persistArticles(sql, []);

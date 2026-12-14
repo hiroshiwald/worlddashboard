@@ -14,6 +14,9 @@ export interface FeedItem {
    * mode only. Absent in live mode: there is no cluster to count, so
    * consumers must render unchanged (no "+K" chip) when this is undefined. */
   clusterSize?: number;
+  /** True when ingest tagged the article as AI (articles.is_ai) — DB mode
+   * only. Absent in live mode, so the AI scope keeps no live item. */
+  isAi?: boolean;
   summary: string;
   sourceName: string;
   sourceCategory: string;

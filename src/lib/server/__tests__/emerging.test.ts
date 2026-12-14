@@ -135,9 +135,35 @@ describe("loadEmerging", () => {
       if (text.includes("AS emg_mentions")) return [];
       return [];
     };
-    const res = await loadEmerging(sql, 7, NOW);
+    const res = await loadEmerging(sql, 7, NOW, false);
     expect(res.items).toHaveLength(1);
     expect(res.items[0].anchors[0].id).toBe("1");
     expect(res.items[0]).toMatchObject({ links: ["https://x/t1"], context: null });
+  });
+});
+
+describe("loadEmerging scope", () => {
+  async function aiFlags(ai: boolean): Promise<Map<string, unknown[]>> {
+    const byQuery = new Map<string, unknown[]>();
+    const sql: Sql = async (strings, ...values) => {
+      const text = strings.join("?");
+      if (text.includes("FROM entity_candidates")) byQuery.set("candidates", values);
+      if (text.includes("AS emg_mentions")) byQuery.set("entities", values);
+      return [];
+    };
+    await loadEmerging(sql, 7, NOW, ai);
+    return byQuery;
+  }
+
+  it("passes the AI flag to the candidate and entity queries", async () => {
+    const flags = await aiFlags(true);
+    expect(flags.get("candidates")).toContain(true);
+    expect(flags.get("entities")).toContain(true);
+  });
+
+  it("World passes false to both", async () => {
+    const flags = await aiFlags(false);
+    expect(flags.get("candidates")).not.toContain(true);
+    expect(flags.get("entities")).not.toContain(true);
   });
 });

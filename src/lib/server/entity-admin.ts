@@ -232,6 +232,8 @@ export interface SearchEntitiesParams {
   sort?: string;
   limit?: number;
   offset?: number;
+  /** AI scope (parsed by the route): keep entities named in an AI article. */
+  ai?: boolean;
 }
 
 interface EntityListItemBase extends EntityAdminJson {
@@ -406,6 +408,17 @@ function toEntityListItemJson(
   };
 }
 
+/** Entities linked to at least one article tagged AI (migration 016). */
+async function keepAiEntities(sql: Sql, rows: SqlRow[]): Promise<SqlRow[]> {
+  const linked = await sql`
+    SELECT DISTINCT ae.entity_id FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE a.is_ai IS TRUE
+  `;
+  const ids = new Set(linked.map((row) => Number(row.entity_id)));
+  return rows.filter((row) => ids.has(Number(row.id)));
+}
+
 /** last_seen sorts nulls (an entity with no recorded mention yet) after
  * every real timestamp in either comparison direction — a null last-seen is
  * never "more recent" than a real one. */
@@ -485,7 +498,8 @@ export async function searchEntities(sql: Sql, params: SearchEntitiesParams): Pr
 
   const rows = await loadFilteredRows(sql, status, fame);
   const normalizedQ = q !== undefined ? normalizeName(q) : undefined;
-  const matched = filterMatchedRows(rows, normalizedQ, fameChecked, fameLocked);
+  let matched = filterMatchedRows(rows, normalizedQ, fameChecked, fameLocked);
+  if (params.ai === true) matched = await keepAiEntities(sql, matched);
 
   const ids = matched.map((row) => Number(row.id));
   const [mentions7dById, sources7dById] = await Promise.all([
@@ -574,8 +588,9 @@ export interface EntityStats {
  * from "never checked" (fame_checked_at IS NULL) — DESIGN.md spine #4:
  * honest time never collapses those two into one bucket. Bare aggregates
  * with no GROUP BY always return exactly one row, so an empty table yields
- * all-zero counts and null timestamps rather than an empty result set. */
-export async function loadEntityStats(sql: Sql): Promise<EntityStats> {
+ * all-zero counts and null timestamps rather than an empty result set.
+ * With `ai`, counts only entities linked to an article tagged AI. */
+export async function loadEntityStats(sql: Sql, ai: boolean): Promise<EntityStats> {
   const rows = await sql`
     SELECT
       COUNT(*) FILTER (WHERE status = 'tracked') AS total_tracked,
@@ -588,6 +603,10 @@ export async function loadEntityStats(sql: Sql): Promise<EntityStats> {
       MIN(fame_checked_at) FILTER (WHERE status = 'tracked') AS oldest_checked_at,
       MAX(fame_checked_at) FILTER (WHERE status = 'tracked') AS newest_checked_at
     FROM entities
+    WHERE ${ai}::boolean IS FALSE OR id IN (
+      SELECT ae.entity_id FROM article_entities ae
+      JOIN articles a ON a.id = ae.article_id
+      WHERE a.is_ai IS TRUE)
   `;
   const row = rows[0];
   return {

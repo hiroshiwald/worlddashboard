@@ -395,3 +395,40 @@ describe("GET /api/entities?view=stats", () => {
     expect(body.totalTracked).toBe(5);
   });
 });
+
+describe("GET /api/entities — scope", () => {
+  beforeEach(() => {
+    process.env.DATABASE_URL = "postgres://fake";
+  });
+
+  it("scope=ai keeps only entities named in an AI article", async () => {
+    const { sql, calls } = makeHandlerMockSql((query) => {
+      if (isFactsQuery(query)) return [];
+      if (query.includes("a.is_ai IS TRUE")) return [{ entity_id: 2 }];
+      return [entityRow(1, "Russia"), entityRow(2, "OpenAI")];
+    });
+    currentSql = sql;
+    const res = await GET(listRequest("?scope=ai"));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.entities.map((e: { canonicalName: string }) => e.canonicalName)).toEqual(["OpenAI"]);
+    expect(calls.some((q) => q.includes("a.is_ai IS TRUE"))).toBe(true);
+  });
+
+  it("scope=ai on view=stats passes the AI flag to the stats query", async () => {
+    const values: unknown[][] = [];
+    currentSql = (async (_strings: TemplateStringsArray, ...vals: unknown[]) => {
+      values.push(vals);
+      return [statsRow()];
+    }) as Sql;
+    const res = await GET(listRequest("?view=stats&scope=ai"));
+    expect(res.status).toBe(200);
+    expect(values[0]).toEqual([true]);
+  });
+
+  it("400s on a scope other than ai", async () => {
+    currentSql = makeMockSql([]).sql;
+    const res = await GET(listRequest("?scope=world"));
+    expect(res.status).toBe(400);
+  });
+});

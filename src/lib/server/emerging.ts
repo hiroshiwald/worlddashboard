@@ -161,7 +161,8 @@ export function assembleEmerging(
 
 // sample_titles are the raw titles of the articles that produced the sighting
 // (entity-ingest rollupCandidate), so an exact title match finds those articles.
-async function loadCandidates(sql: Sql, since: string): Promise<SqlRow[]> {
+// With `ai`, only candidates linked to an AI article (candidate_articles).
+async function loadCandidates(sql: Sql, since: string, ai: boolean): Promise<SqlRow[]> {
   return sql`
     SELECT name_norm, display_name, type_hint, first_seen_at, mention_count, sample_titles, contexts
     FROM entity_candidates c
@@ -169,6 +170,9 @@ async function loadCandidates(sql: Sql, since: string): Promise<SqlRow[]> {
       AND NOT EXISTS (
         SELECT 1 FROM entities d
         WHERE d.status = 'dismissed' AND lower(d.canonical_name) = lower(c.display_name))
+      AND (${ai}::boolean IS FALSE OR EXISTS (
+        SELECT 1 FROM candidate_articles ca JOIN articles a ON a.id = ca.article_id
+        WHERE ca.name_norm = c.name_norm AND a.is_ai IS TRUE))
     ORDER BY first_seen_at DESC
     LIMIT ${MAX_ROWS_PER_KIND}`;
 }
@@ -194,20 +198,25 @@ async function loadTitleLinks(sql: Sql, titles: string[]): Promise<SqlRow[]> {
     ORDER BY title, first_seen_at DESC`;
 }
 
-async function loadEntities(sql: Sql, since: string): Promise<SqlRow[]> {
+/** With `ai`, only entities named in an AI article, and their sample
+ * titles and links come from AI articles. */
+async function loadEntities(sql: Sql, since: string, ai: boolean): Promise<SqlRow[]> {
   return sql`
     SELECT e.id, e.canonical_name, e.type, e.aliases, e.fame, e.first_seen_at,
       (SELECT COUNT(*) FROM article_entities m WHERE m.entity_id = e.id) AS emg_mentions,
       ARRAY(
         SELECT s.title FROM article_entities sae JOIN articles s ON s.id = sae.article_id
-        WHERE sae.entity_id = e.id ORDER BY s.first_seen_at DESC LIMIT ${MAX_SAMPLE_TITLES}
+        WHERE sae.entity_id = e.id AND (${ai}::boolean IS FALSE OR s.is_ai IS TRUE) ORDER BY s.first_seen_at DESC LIMIT ${MAX_SAMPLE_TITLES}
       ) AS emg_titles,
       ARRAY(
         SELECT s.link FROM article_entities sae JOIN articles s ON s.id = sae.article_id
-        WHERE sae.entity_id = e.id ORDER BY s.first_seen_at DESC LIMIT ${MAX_SAMPLE_TITLES}
+        WHERE sae.entity_id = e.id AND (${ai}::boolean IS FALSE OR s.is_ai IS TRUE) ORDER BY s.first_seen_at DESC LIMIT ${MAX_SAMPLE_TITLES}
       ) AS emg_links
     FROM entities e
     WHERE e.first_seen_at >= ${since}::timestamptz AND e.status <> 'dismissed'
+      AND (${ai}::boolean IS FALSE OR EXISTS (
+        SELECT 1 FROM article_entities x JOIN articles xa ON xa.id = x.article_id
+        WHERE x.entity_id = e.id AND xa.is_ai IS TRUE))
     ORDER BY e.first_seen_at DESC
     LIMIT ${MAX_ROWS_PER_KIND}`;
 }
@@ -227,13 +236,14 @@ function uniqueById(rows: SqlRow[]): SqlRow[] {
   return [...new Map(rows.map((row) => [String(row.id), row])).values()];
 }
 
-export async function loadEmerging(sql: Sql, days: number, now: Date): Promise<EmergingResponse> {
+/** `ai` narrows which names appear; anchors and mention counts stay global. */
+export async function loadEmerging(sql: Sql, days: number, now: Date, ai: boolean): Promise<EmergingResponse> {
   const since = new Date(now.getTime() - days * DAY_MS).toISOString();
-  const candidateRows = await loadCandidates(sql, since);
+  const candidateRows = await loadCandidates(sql, since, ai);
   const titles = [...new Set(candidateRows.flatMap((row) => toStrings(row.sample_titles)))];
   const candidateLinkRows = await loadCandidateLinks(sql, titles, since);
   const titleLinkRows = await loadTitleLinks(sql, titles);
-  const entityRows = await loadEntities(sql, since);
+  const entityRows = await loadEntities(sql, since, ai);
   const entityLinkRows = await loadEntityLinks(sql, entityRows.map((row) => String(row.id)));
   const roleById = await loadRoleMap(sql, uniqueById([...entityRows, ...candidateLinkRows, ...entityLinkRows]));
   return assembleEmerging({ candidateRows, candidateLinkRows, entityRows, entityLinkRows, titleLinkRows }, roleById, days, now);

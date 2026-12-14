@@ -1,6 +1,7 @@
 import type { FeedItem } from "../types";
 import { titleSignature } from "../story-cluster";
 import { contentHash } from "./article-identity";
+import { isAiArticle } from "../ai/is-ai";
 import type { Sql } from "./db";
 
 const INSERT_BATCH_SIZE = 200;
@@ -16,6 +17,7 @@ interface ArticleRow {
   sourceTier: string;
   summary: string;
   imageUrl: string;
+  isAi: boolean;
 }
 
 function toArticleRow(item: FeedItem): ArticleRow {
@@ -30,6 +32,7 @@ function toArticleRow(item: FeedItem): ArticleRow {
     sourceTier: item.sourceTier,
     summary: item.summary,
     imageUrl: item.imageUrl,
+    isAi: isAiArticle({ sourceCategory: item.sourceCategory, title: item.title, summary: item.summary }),
   };
 }
 
@@ -38,7 +41,7 @@ async function insertBatch(sql: Sql, items: FeedItem[]): Promise<number> {
   const result = await sql`
     INSERT INTO articles (
       content_hash, title_signature, title, link, published_at,
-      source_name, source_category, source_tier, summary, image_url
+      source_name, source_category, source_tier, summary, image_url, is_ai
     )
     SELECT * FROM UNNEST(
       ${rows.map((r) => r.contentHash)}::text[],
@@ -50,7 +53,8 @@ async function insertBatch(sql: Sql, items: FeedItem[]): Promise<number> {
       ${rows.map((r) => r.sourceCategory)}::text[],
       ${rows.map((r) => r.sourceTier)}::text[],
       ${rows.map((r) => r.summary)}::text[],
-      ${rows.map((r) => r.imageUrl)}::text[]
+      ${rows.map((r) => r.imageUrl)}::text[],
+      ${rows.map((r) => r.isAi)}::boolean[]
     )
     ON CONFLICT (content_hash) DO NOTHING
     RETURNING id
