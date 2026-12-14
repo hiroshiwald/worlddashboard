@@ -57,9 +57,12 @@ export function publisherSuffix(title: string): string | null {
 }
 
 // Two words are one name when they start alike: "Iran"/"Iranian",
-// "Ukraine"/"Ukrainian", "Fed"/"Federal". Words under 3 letters and "the" do not count.
-const STEM_LENGTH = 5;
+// "China"/"Chinese", "Turkey"/"Turkish", "Fed"/"Federal". Words under 3
+// letters and "the" do not count.
+const STEM_LENGTH = 4;
 const MIN_STEM_WORD = 3;
+// Initials skip these: "Federal Bureau of Investigation" is FBI.
+const INITIALS_SKIP = new Set(["the", "of", "and", "for"]);
 
 function withoutArticle(name: string): string {
   return foldText(name).trim().replace(/^the\s+/u, "");
@@ -84,7 +87,7 @@ function letters(name: string): string {
 function initials(name: string): string {
   return withoutArticle(name)
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "")
+    .filter((word) => word !== "" && !INITIALS_SKIP.has(word))
     .map((word) => word[0])
     .join("");
 }

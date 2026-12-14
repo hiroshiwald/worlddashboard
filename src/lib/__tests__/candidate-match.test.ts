@@ -122,6 +122,8 @@ describe("carriesOwnName", () => {
     expect(carriesOwnName("Iranian", "Iran")).toBe(true);
     expect(carriesOwnName("Ukrainian", "Ukraine")).toBe(true);
     expect(carriesOwnName("The Fed", "Federal Reserve")).toBe(true);
+    expect(carriesOwnName("Chinese", "China")).toBe(true);
+    expect(carriesOwnName("Turkish", "Turkey")).toBe(true);
   });
 
   it("accepts the same letters or initials, with or without 'the'", () => {
@@ -129,6 +131,7 @@ describe("carriesOwnName", () => {
     expect(carriesOwnName("the US", "United States")).toBe(true);
     expect(carriesOwnName("General Motors", "GM")).toBe(true);
     expect(carriesOwnName("Alexandria Ocasio-Cortez", "AOC")).toBe(true);
+    expect(carriesOwnName("Federal Bureau of Investigation", "FBI")).toBe(true);
   });
 
   it("rejects nicknames and other things' names", () => {
