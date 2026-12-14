@@ -201,6 +201,12 @@ describe("candidate matching", () => {
     expect(matchArticleCandidates(row, [], matcher)).toEqual([]);
   });
 
+  it("matches a candidate named by a first-party source's own name", () => {
+    const matcher = buildCandidateMatcher([toFeedCandidate({ ...candidateRow, name_norm: "hugging face", display_name: "Hugging Face" })]);
+    const row = { title: "Petabyte-scale copy from Amazon S3 to Hugging Face Buckets", summary: null, source_name: "Hugging Face Blog" };
+    expect(matchArticleCandidates(row, [], matcher).map((c) => c.name)).toEqual(["Hugging Face"]);
+  });
+
   it("handles a null summary", () => {
     const matcher = buildCandidateMatcher([toFeedCandidate(candidateRow)]);
     expect(matchArticleCandidates({ title: "No names here", summary: null }, [], matcher)).toEqual([]);
@@ -234,6 +240,18 @@ describe("tracked entity matching", () => {
 
   it("matches in the summary", () => {
     expect(ids("Ethics concerns", [entityRow("1", "Merkley")], { summary: "Sen. Merkley said" })).toEqual(["1"]);
+  });
+
+  it("matches a first-party source's actor when the title does not name it", () => {
+    const hf = [entityRow("7", "Hugging Face")];
+    expect(ids("Can Your Agent's Memory Find the Answer? Introducing recall-eval", hf, { source_name: "Hugging Face Blog" })).toEqual(["7"]);
+    expect(ids("Introducing recall-eval", hf, { source_name: "Some Wire" })).toEqual([]);
+  });
+
+  it("keeps a name inside a first-party source's name, and drops it inside a news outlet's name", () => {
+    const google = [entityRow("8", "Google")];
+    expect(ids("Training on Google Cloud TPUs", google, { source_name: "Google DeepMind Blog" })).toEqual(["8"]);
+    expect(ids("Training on Google Cloud TPUs", google, { source_name: "Google News Digest" })).toEqual([]);
   });
 });
 

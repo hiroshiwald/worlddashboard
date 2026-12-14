@@ -4,6 +4,7 @@ import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
 import { buildCandidateMatcher, foldText, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
+import { sourceActor } from "../source-actor";
 
 export class FeedParamError extends Error {}
 
@@ -180,14 +181,20 @@ export function toFeedCandidate(row: SqlRow): FeedCandidate & { displayName: str
   };
 }
 
-/** Title (publisher suffix removed) plus summary: the text names are matched in. */
+/** Title (publisher suffix removed) plus summary: the text names are matched
+ * in. A first-party source's actor counts as named (source-actor.ts). */
 function articleText(row: SqlRow): string {
-  return `${stripPublisherSuffix(String(row.title))}\n${row.summary == null ? "" : String(row.summary)}`;
+  const text = `${stripPublisherSuffix(String(row.title))}\n${row.summary == null ? "" : String(row.summary)}`;
+  const actor = sourceActor(String(row.source_name));
+  if (actor === null) return text;
+  return `${actor}\n${text}`;
 }
 
-/** The source's own name and the title's publisher suffix are not news content. */
+/** The source's own name and the title's publisher suffix are not news
+ * content. A first-party source's name is kept: it holds the actor. */
 function publisherNames(row: SqlRow): Set<string> {
-  const names = new Set([foldText(String(row.source_name))]);
+  const names = new Set<string>();
+  if (sourceActor(String(row.source_name)) === null) names.add(foldText(String(row.source_name)));
   const publisher = publisherSuffix(String(row.title));
   if (publisher !== null) names.add(foldText(publisher));
   return names;

@@ -2169,7 +2169,8 @@
     "tier": "Primary",
     "url": "https://openai.com/news/rss.xml",
     "notes": "OpenAI announcements, research and product news",
-    "status": "live"
+    "status": "live",
+    "actor": "OpenAI"
   },
   {
     "id": 217,
@@ -2179,7 +2180,8 @@
     "tier": "Primary",
     "url": "https://openai.com/products/release-notes/rss.xml",
     "notes": "OpenAI product and model release notes",
-    "status": "live"
+    "status": "live",
+    "actor": "OpenAI"
   },
   {
     "id": 218,
@@ -2189,7 +2191,8 @@
     "tier": "Primary",
     "url": "https://deepmind.google/blog/rss.xml",
     "notes": "Google DeepMind research and model announcements (gzip response)",
-    "status": "live"
+    "status": "live",
+    "actor": "Google DeepMind"
   },
   {
     "id": 219,
@@ -2199,7 +2202,8 @@
     "tier": "Primary",
     "url": "https://research.google/blog/rss/",
     "notes": "Google Research papers and AI research posts",
-    "status": "live"
+    "status": "live",
+    "actor": "Google Research"
   },
   {
     "id": 220,
@@ -2209,7 +2213,8 @@
     "tier": "Primary",
     "url": "https://www.microsoft.com/en-us/research/feed/",
     "notes": "Microsoft Research blog, much of it AI",
-    "status": "live"
+    "status": "live",
+    "actor": "Microsoft Research"
   },
   {
     "id": 221,
@@ -2219,7 +2224,8 @@
     "tier": "Primary",
     "url": "https://huggingface.co/blog/feed.xml",
     "notes": "Hugging Face model, library and open-model posts",
-    "status": "live"
+    "status": "live",
+    "actor": "Hugging Face"
   },
   {
     "id": 222,
@@ -2229,7 +2235,8 @@
     "tier": "Primary",
     "url": "https://sakana.ai/feed",
     "notes": "Sakana AI research lab, Tokyo; some titles in Japanese",
-    "status": "live"
+    "status": "live",
+    "actor": "Sakana AI"
   },
   {
     "id": 223,

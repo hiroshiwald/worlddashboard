@@ -1,6 +1,7 @@
 import type { Sql, SqlRow } from "./db";
-import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
+import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
+import { sourceActor } from "../source-actor";
 import {
   isLlmConfigured,
   submitBatch,
@@ -389,7 +390,8 @@ function processArticle(
 ): boolean {
   try {
     const sentiment = scoreSentiment(`${article.title} ${article.summary}`);
-    const classifications = candidates.map((c) => classifyCandidate(c, article, sentiment, registry));
+    const withActor = addActorCandidate(candidates, sourceActor(article.sourceName));
+    const classifications = withActor.map((c) => classifyCandidate(c, article, sentiment, registry));
     const resolvedNames = collectResolvedNames(classifications);
 
     for (const result of classifications) {

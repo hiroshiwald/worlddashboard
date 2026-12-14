@@ -406,6 +406,37 @@ describe("processNewArticles resolution order and idempotency", () => {
     }
   });
 
+  it("links a first-party source's actor when the title does not name it", async () => {
+    const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) {
+        return [{ ...headRow, title: "Can Your Agent's Memory Find the Answer? Introducing recall-eval", source_name: "Hugging Face Blog" }];
+      }
+      if (call.query.includes("SELECT id, canonical_name, type, aliases")) {
+        return [{ id: "696", canonical_name: "Hugging Face", type: "company", aliases: [], status: "tracked" }];
+      }
+      return [];
+    }));
+
+    await processNewArticles(sql);
+
+    expect(findCall(calls, "INSERT INTO article_entities")!.values[1]).toEqual([696]);
+  });
+
+  it("creates the actor entity when the registry does not hold it", async () => {
+    const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) return [{ ...headRow, title: "A new evolutionary model merge", source_name: "Sakana AI" }];
+      if (call.query.includes("SELECT id, canonical_name, type, aliases")) return [];
+      if (call.query.includes("INSERT INTO entities")) return [{ id: "900", canonical_name: "Sakana AI" }];
+      return [];
+    }));
+
+    const stats = await processNewArticles(sql);
+
+    expect(stats.newEntities).toBe(1);
+    expect(findCall(calls, "INSERT INTO entities")!.values[1]).toEqual(["Sakana AI"]);
+    expect(findCall(calls, "INSERT INTO article_entities")!.values[1]).toEqual([900]);
+  });
+
   it("resolves a new surface form by its LLM wiki title and stores it as an alias", async () => {
     const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
       if (call.query.includes("FROM articles a")) return [{ ...headRow, title: "WIKIHIT wins Navy contract", summary: "" }];

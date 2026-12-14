@@ -151,6 +151,15 @@ export function extractDictionaryOnlyCandidates(title: string, summary: string):
   return Array.from(map.values());
 }
 
+/** Adds a first-party source's actor (source-actor.ts) at dictionary trust:
+ * a curated name, linked to every article of its source. */
+export function addActorCandidate(candidates: Candidate[], actor: string | null): Candidate[] {
+  if (actor === null) return candidates;
+  const map = new Map(candidates.map((c) => [c.norm, c]));
+  addCandidate(map, actor, "organization", "dictionary");
+  return Array.from(map.values());
+}
+
 // compromise sometimes trails a phrase with punctuation from the source
 // sentence (e.g. "Northgate Strait,") — trim it before it becomes a name.
 function cleanCompromiseMatch(raw: string): string {

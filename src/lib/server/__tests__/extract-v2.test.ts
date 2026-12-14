@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeName, extractCandidates, addCandidate, Candidate } from "../extract-v2";
+import { normalizeName, extractCandidates, addCandidate, addActorCandidate, Candidate } from "../extract-v2";
 
 describe("normalizeName", () => {
   it("folds diacritics", () => {
@@ -263,5 +263,20 @@ describe("addCandidate layer priority", () => {
     addCandidate(map, "Jane Doe", "person", "llm", undefined, "famous");
     addCandidate(map, "Jane Doe", "organization", "dictionary");
     expect(map.get("jane doe")!.prominence).toBeUndefined();
+  });
+});
+
+describe("addActorCandidate", () => {
+  it("returns the candidates unchanged for a source with no actor", () => {
+    const candidates: Candidate[] = [{ display: "Nano Banana 3", norm: "nano banana 3", typeHint: "product", layer: "llm" }];
+    expect(addActorCandidate(candidates, null)).toBe(candidates);
+  });
+
+  it("adds the actor at dictionary trust and keeps one entry per name", () => {
+    const llm: Candidate = { display: "Hugging Face", norm: "hugging face", typeHint: "company", layer: "llm", prominence: "known", wiki: "Hugging Face" };
+    const result = addActorCandidate([llm], "Hugging Face");
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ norm: "hugging face", layer: "dictionary", wiki: "Hugging Face" });
+    expect(addActorCandidate([], "Sakana AI")).toEqual([{ display: "Sakana AI", norm: "sakana ai", typeHint: "organization", layer: "dictionary" }]);
   });
 });
