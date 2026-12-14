@@ -16,6 +16,10 @@ The owner answered these on 2026-12-14:
 - AI content: articles from AI sources, plus articles from World sources that are tagged as AI.
 - Ranking: rising items must serve four jobs. Invest early, build better, research, and publish first.
 - Audience: private (owner only) first. A public freemium product follows soon. Every source therefore carries a terms-of-use value from the first build.
+- X.com: none. Social signal comes from Bluesky, Hacker News and the AINews digest.
+- Spend: the LLM cap stays at $10 per month, shared by World and AI. No paid data.
+- Papers: count terms and authors on every arXiv AI paper. Keep full rows for 30 days, then only for Hugging Face Daily Papers and papers tied to a tracked author, model or term.
+- Rising tab: the Rising board first, with today's launch tape beside it.
 
 How an article is tagged as AI without the LLM:
 1. Its source has category `AI`, or
@@ -420,8 +424,45 @@ Accounts and billing are a separate build slice. The current login has one admin
 
 ## 10. Open decisions
 
-1. X.com access path and monthly price.
-2. Monthly spend ceiling for the LLM plus paid data.
-3. Paper volume: all arXiv AI papers, a filtered subset, or Hugging Face Daily Papers only.
-4. The first panel of the Rising tab.
-5. How to check the sources that this sandbox could not reach. Allowing their hosts in the session network settings is one approval. A temporary GitHub Actions probe was refused in an earlier session (`DEVLOG.md`, 2026-12-12 feed repair entry).
+1. How to check the sources that this sandbox could not reach. Allowing their hosts in the session network settings is one approval. A temporary GitHub Actions probe was refused in an earlier session (`DEVLOG.md`, 2026-12-12 feed repair entry).
+
+## 11. Build slices
+
+Each slice is one pull request. Each slice ships, then the next starts.
+
+### 11.1 Slice 1: AI scope and AI feeds
+
+Goal: one World / AI switch filters every visible tab to AI content, and new AI feeds supply that content.
+
+Behavior:
+1. The header shows a World / AI switch. The switch shows only to a logged-in admin (`useIsAdmin` in `src/components/AdminContext.tsx`). The choice persists in `localStorage`, as the theme does (`src/hooks/useDashboardTable.ts:141-147`).
+2. World is the default. World mode behaves exactly as today.
+3. An article is AI when its source category is `AI`, or when its title or summary matches the AI term list. The term list holds unambiguous terms only (for example "artificial intelligence", "large language model", "OpenAI"). Ambiguous words such as "Gemini", "Llama", "Claude" and "Mistral" count only in qualified forms (for example "Gemini model"). One pure function decides this. It has unit tests with true and false examples.
+4. Migration 016 adds `articles.is_ai BOOLEAN NOT NULL DEFAULT false` and a partial index on `first_seen_at` where `is_ai`. Ingest writes `is_ai` on insert. A one-time script tags the existing 30 days of articles with the same function.
+5. Each tab in AI mode:
+   - Newsfeed: `/api/feed` accepts `scope=ai` and adds `a.is_ai` to each of its queries, cursor branches included.
+   - Entities: `/api/entities` accepts `scope=ai` and keeps entities with at least one mention in an AI article.
+   - Entity map: `/api/graph` and `/api/emerging` accept `scope=ai` and add `a.is_ai` to their article joins.
+   - Network and Map: `/api/articles` returns `isAi` per item. The client filter keeps AI items. Network receives the filtered items (today it receives all items).
+   - Status: shows only sources with category `AI`.
+6. Any GET request with `scope=ai` requires the admin login (`src/middleware.ts`). Without it, the response is 401.
+7. Every tab has an honest empty state in AI mode. Example: "No AI articles yet. AI tagging started on <date>."
+8. New AI RSS and Atom feeds go into `src/lib/sources-data.json` with category `AI`. Each feed must answer a live check before it is added. Start from the feeds in section 3 that are RSS or Atom.
+
+Out of scope for slice 1: the Rising tab, structured sources (arXiv API, Hugging Face, GitHub), the AI entity registry, term counting, and the `terms` field per source.
+
+Cost: 40 to 80 added articles per day reach the LLM, about $1 to $2 per month (estimate), inside the shared $10 cap.
+
+Tests: the AI term function; `scope` parsing in each route; the middleware rule; the client filter; one Postgres integration test of the Newsfeed query with `is_ai`; Playwright checks of the switch, one tab in AI mode, and one empty state.
+
+Go-live: run `migrations/016` in the Neon SQL Editor, merge, then run the tagging script once.
+
+Rollback: revert the pull request. The column is additive and can stay.
+
+### 11.2 Later slices
+
+2. Structured AI ingest: arXiv API, Hugging Face Daily Papers and models, GitHub search, MCP Registry. `ai_` tables, a `terms` value per source, and a separate GitHub Actions schedule. An AI entity registry (watched labs, model families) adds the entity rule to the AI tag.
+3. Rising tab: term counts per day and family, the 12-week arXiv backfill, the back-test from section 5.6, the Rising board and the launch tape.
+4. Metric snapshots: stars, downloads, likes, LMArena ranks and prediction-market prices, stored daily.
+5. Companies and policy: SEC Form D, UK Companies House, Federal Register.
+6. Public freemium: section 9.
