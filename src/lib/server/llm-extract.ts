@@ -8,10 +8,10 @@ const BATCHES_URL = "https://api.anthropic.com/v1/messages/batches";
 const ANTHROPIC_VERSION = "2023-06-01";
 export const MAX_BATCH_SIZE = 25;
 const MAX_SUMMARY_CHARS = 300;
-// Raised from 2000: the v2 schema adds a prominence field per entity and an
-// occasional relations array per article, both pushing a full 25-article
-// batch's output past the old ceiling (see DEVLOG cost note).
-const MAX_TOKENS = 4000;
+// A full 25-article chunk needs about 5,000 to 8,000 output tokens. At the
+// old cap of 4,000 most full chunks stopped mid-JSON and fell back to the
+// heuristics (DEVLOG 2026-12-14). Only tokens the model writes are billed.
+const MAX_TOKENS = 16000;
 // Submit/poll/results-fetch are each bounded by this — one Vercel function
 // invocation makes at most one of these three calls per tick, so their sum
 // stays well inside the 60s ceiling regardless of which one runs.
@@ -174,6 +174,7 @@ function buildRequestParams(articles: ArticleInput[], topicLabels: string[]): Re
 interface AnthropicMessageResponse {
   content: { type: string; text?: string }[];
   usage: { input_tokens: number; output_tokens: number };
+  stop_reason?: string;
 }
 
 // ---- transport: bounded fetch, never throws to its caller ----
@@ -604,9 +605,12 @@ export async function pollBatch(batchId: string): Promise<BatchPollResult> {
 
 // ---- results ----
 
+/** "truncated": the output stopped at MAX_TOKENS and did not parse. */
+export type ChunkFailure = "errored" | "canceled" | "expired" | "malformed" | "truncated";
+
 export interface BatchResults {
   byChunk: Map<number, ChunkExtractionResult>;
-  chunkFailures: Map<number, "errored" | "canceled" | "expired" | "malformed">;
+  chunkFailures: Map<number, ChunkFailure>;
   inputTokens: number;
   outputTokens: number;
 }
@@ -639,11 +643,16 @@ function parseResultLine(line: string): ParsedResultLine | null {
   return { chunkIndex, type };
 }
 
+function unparsedReason(message: AnthropicMessageResponse): ChunkFailure {
+  if (message.stop_reason === "max_tokens") return "truncated";
+  return "malformed";
+}
+
 // Results arrive one JSON object per line, in ANY order — every line is
 // keyed by its own custom_id (chunk index), never by position.
 function parseBatchResultsText(text: string): BatchResults {
   const byChunk = new Map<number, ChunkExtractionResult>();
-  const chunkFailures = new Map<number, "errored" | "canceled" | "expired" | "malformed">();
+  const chunkFailures = new Map<number, ChunkFailure>();
   let inputTokens = 0;
   let outputTokens = 0;
   let malformedLines = 0;
@@ -661,7 +670,7 @@ function parseBatchResultsText(text: string): BatchResults {
       outputTokens += usage.outputTokens;
       const chunkResult = parseChunkMessage(parsed.message);
       if (chunkResult) byChunk.set(parsed.chunkIndex, chunkResult);
-      else chunkFailures.set(parsed.chunkIndex, "malformed");
+      else chunkFailures.set(parsed.chunkIndex, unparsedReason(parsed.message));
     } else {
       chunkFailures.set(parsed.chunkIndex, parsed.type === "succeeded" ? "malformed" : parsed.type);
     }
