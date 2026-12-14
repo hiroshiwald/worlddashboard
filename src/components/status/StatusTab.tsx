@@ -6,7 +6,6 @@ import { useFeedStatus } from "@/hooks/useFeedStatus";
 import { useFeedRepair, type RepairNotice, type RepairRequest } from "@/hooks/useFeedRepair";
 import { useIsAdmin } from "@/components/AdminContext";
 import RepairRow from "./RepairRow";
-import AiEmptyState from "../AiEmptyState";
 import type { Scope } from "@/lib/ai/scope";
 import {
   STALE_RUN_MS, STATE_LABEL, STATE_ORDER, ageLabel, countByState, dayMark, dayTitle, emptyMessage, needsAction, nextSort, readPercent,
@@ -264,8 +263,7 @@ export default function StatusTab({ scope, dark, searchQuery, dataVersion }: Sta
             ))}
           </tbody>
         </table>
-        {feeds.length === 0 && scope === "ai" && <AiEmptyState subject="AI feeds" dark={dark} />}
-        {shown.length === 0 && (feeds.length > 0 || scope === "world") && <Message dark={dark}>{emptyMessage(searchQuery)}</Message>}
+        {shown.length === 0 && <Message dark={dark}>{emptyMessage(searchQuery, scope, feeds.length)}</Message>}
       </div>
     </div>
   );

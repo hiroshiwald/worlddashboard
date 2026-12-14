@@ -222,14 +222,13 @@ describe("StatusTab for the admin", () => {
 });
 
 describe("StatusTab in AI scope", () => {
-  it("shows the AI empty state with the tagging status when no AI feed is listed", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url === "/api/ai/tagging") return answer({ startedAt: "2026-12-14T10:00:00.000Z", untagged: 0 });
-      return answer(report({ feeds: [] }));
-    }));
+  it("says the source list has no AI feed, with no tagging line, when no AI feed is listed", async () => {
+    const fetchMock = vi.fn(async (_url: string) => answer(report({ feeds: [] })));
+    vi.stubGlobal("fetch", fetchMock);
     render(<StatusTab scope="ai" dark={false} searchQuery="" dataVersion={null} />);
-    expect(await screen.findByText("No AI feeds yet.")).toBeTruthy();
-    expect(await screen.findByText("AI tagging started on Dec 14, 2026.")).toBeTruthy();
+    expect(await screen.findByText("No AI feeds: the source list has no feed with category AI.")).toBeTruthy();
+    expect(screen.queryByText(/AI tagging/)).toBeNull();
     expect(screen.queryByText("No feeds match this filter.")).toBeNull();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/feed-status?scope=ai"]);
   });
 });

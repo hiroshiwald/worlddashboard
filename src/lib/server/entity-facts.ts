@@ -194,17 +194,13 @@ async function loadMergeMembers(sql: Sql): Promise<Map<string, string[]>> {
   return joinCombined(groupMembersById(rows.map(toMergeEntity)), combined);
 }
 
-export async function loadEntityFacts(sql: Sql, ids: string[], now: Date): Promise<Map<string, EntityFacts>> {
-  validateIds(ids);
-  if (ids.length === 0) {
-    return new Map();
-  }
-  const since = new Date(now.getTime() - WINDOW_MS).toISOString();
-  const membersById = await loadMergeMembers(sql);
-  const expanded = [...new Set(ids.flatMap((id) => membersOf(id, membersById)))];
-  const entityRows = await sql`
-    SELECT id, status, first_seen_at, last_seen_at
-    FROM entities WHERE id = ANY(${expanded}::bigint[])`;
+interface CountRows {
+  hourlyRows: SqlRow[];
+  sourceRows: SqlRow[];
+  totalRows: SqlRow[];
+}
+
+async function loadCounts(sql: Sql, expanded: string[], since: string): Promise<CountRows> {
   const hourlyRows = await sql`
     SELECT entity_id, bucket, mentions
     FROM entity_mentions_hourly
@@ -218,5 +214,47 @@ export async function loadEntityFacts(sql: Sql, ids: string[], now: Date): Promi
   const totalRows = await sql`
     SELECT bucket, SUM(mentions) AS volume_mentions FROM entity_mentions_hourly
     WHERE bucket >= ${since}::timestamptz GROUP BY bucket`;
-  return assembleEntityFacts(entityRows, hourlyRows, sourceRows, now, membersById, ids, totalRows);
+  return { hourlyRows, sourceRows, totalRows };
+}
+
+/** The same rows from AI articles only (articles.is_ai). Hours are counted
+ * as entity_mentions_hourly counts them: one mention per article and
+ * entity, in the UTC hour of the publish time (first seen when absent). */
+async function loadAiCounts(sql: Sql, expanded: string[], since: string): Promise<CountRows> {
+  const hourlyRows = await sql`
+    SELECT ae.entity_id, date_trunc('hour', COALESCE(a.published_at, a.first_seen_at), 'UTC') AS bucket, COUNT(*) AS mentions
+    FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE ae.entity_id = ANY(${expanded}::bigint[]) AND a.is_ai IS TRUE
+      AND COALESCE(a.published_at, a.first_seen_at) >= ${since}::timestamptz
+    GROUP BY 1, 2`;
+  const sourceRows = await sql`
+    SELECT ae.entity_id, a.source_name, COUNT(*) AS article_count
+    FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE ae.entity_id = ANY(${expanded}::bigint[]) AND a.first_seen_at >= ${since}::timestamptz AND a.is_ai IS TRUE
+    GROUP BY ae.entity_id, a.source_name`;
+  const totalRows = await sql`
+    SELECT date_trunc('hour', COALESCE(a.published_at, a.first_seen_at), 'UTC') AS bucket, COUNT(*) AS volume_mentions
+    FROM article_entities ae
+    JOIN articles a ON a.id = ae.article_id
+    WHERE a.is_ai IS TRUE AND COALESCE(a.published_at, a.first_seen_at) >= ${since}::timestamptz
+    GROUP BY 1`;
+  return { hourlyRows, sourceRows, totalRows };
+}
+
+/** With `ai`, mentions, growth and sources count AI articles only. */
+export async function loadEntityFacts(sql: Sql, ids: string[], now: Date, ai: boolean): Promise<Map<string, EntityFacts>> {
+  validateIds(ids);
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const since = new Date(now.getTime() - WINDOW_MS).toISOString();
+  const membersById = await loadMergeMembers(sql);
+  const expanded = [...new Set(ids.flatMap((id) => membersOf(id, membersById)))];
+  const entityRows = await sql`
+    SELECT id, status, first_seen_at, last_seen_at
+    FROM entities WHERE id = ANY(${expanded}::bigint[])`;
+  const counts = ai ? await loadAiCounts(sql, expanded, since) : await loadCounts(sql, expanded, since);
+  return assembleEntityFacts(entityRows, counts.hourlyRows, counts.sourceRows, now, membersById, ids, counts.totalRows);
 }

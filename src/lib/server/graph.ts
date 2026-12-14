@@ -224,7 +224,8 @@ export function assembleGraph(
 
 /** Tracked entities plus the top candidates that link to a tracked entity,
  * ranked by recent link count then distinct sources. One query. With `ai`,
- * both keep only entities named in an AI article inside the window. */
+ * both keep only entities named in an AI article inside the window, and
+ * links and sources come from AI articles only. */
 async function loadPopulation(sql: Sql, since: string, ai: boolean): Promise<SqlRow[]> {
   return sql`
     WITH ai_entities AS (
@@ -232,7 +233,13 @@ async function loadPopulation(sql: Sql, since: string, ai: boolean): Promise<Sql
       JOIN articles a ON a.id = ae.article_id
       WHERE a.is_ai IS TRUE AND a.first_seen_at >= ${since}::timestamptz
     ), recent AS (
-      SELECT entity_a, entity_b FROM entity_edges WHERE last_seen_at >= ${since}::timestamptz
+      SELECT entity_a, entity_b FROM entity_edges
+      WHERE ${ai}::boolean IS FALSE AND last_seen_at >= ${since}::timestamptz
+      UNION ALL
+      SELECT DISTINCT x.entity_id, y.entity_id FROM articles a
+      JOIN article_entities x ON x.article_id = a.id
+      JOIN article_entities y ON y.article_id = a.id AND x.entity_id < y.entity_id
+      WHERE ${ai}::boolean IS TRUE AND a.is_ai IS TRUE AND a.first_seen_at >= ${since}::timestamptz
     ), pairs AS (
       SELECT entity_a AS id, entity_b AS other FROM recent
       UNION ALL SELECT entity_b, entity_a FROM recent
@@ -244,11 +251,11 @@ async function loadPopulation(sql: Sql, since: string, ai: boolean): Promise<Sql
       GROUP BY c.id
     ), top_candidates AS (
       SELECT l.id FROM linked l
-      WHERE ${ai}::boolean IS FALSE OR l.id IN (SELECT entity_id FROM ai_entities)
       ORDER BY l.links DESC, (
         SELECT COUNT(DISTINCT a.source_name) FROM article_entities ae
         JOIN articles a ON a.id = ae.article_id
         WHERE ae.entity_id = l.id AND a.first_seen_at >= ${since}::timestamptz
+          AND (${ai}::boolean IS FALSE OR a.is_ai IS TRUE)
       ) DESC, l.id
       LIMIT ${MAX_CANDIDATES}
     )
@@ -263,6 +270,20 @@ async function loadEdges(sql: Sql, ids: string[], since: string): Promise<SqlRow
     FROM entity_edges
     WHERE entity_a = ANY(${ids}::bigint[]) AND entity_b = ANY(${ids}::bigint[])
       AND last_seen_at >= ${since}::timestamptz`;
+}
+
+/** Edges in the entity_edges shape, built from AI articles in the window:
+ * two entities link when one AI article names both. */
+async function loadAiEdges(sql: Sql, ids: string[], since: string): Promise<SqlRow[]> {
+  if (ids.length === 0) return [];
+  return sql`SELECT x.entity_id AS entity_a, y.entity_id AS entity_b, COUNT(*) AS article_count,
+      MIN(a.first_seen_at) AS first_seen_at, MAX(a.first_seen_at) AS last_seen_at
+    FROM articles a
+    JOIN article_entities x ON x.article_id = a.id
+    JOIN article_entities y ON y.article_id = a.id AND x.entity_id < y.entity_id
+    WHERE a.is_ai IS TRUE AND a.first_seen_at >= ${since}::timestamptz
+      AND x.entity_id = ANY(${ids}::bigint[]) AND y.entity_id = ANY(${ids}::bigint[])
+    GROUP BY x.entity_id, y.entity_id`;
 }
 
 /** One row per (article, entity) for topic-labelled articles in the window;
@@ -298,16 +319,17 @@ export async function loadRoleMap(sql: Sql, rows: SqlRow[]): Promise<Map<string,
   return new Map(classified.map((e) => [String(e.id), e.role]));
 }
 
-/** `ai` narrows nodes and topic clusters to AI articles; edges and
- * mention counts between the kept nodes stay global. */
+/** With `ai`, nodes, mention counts, growth, edges and topic clusters all
+ * come from AI articles only. */
 export async function loadGraph(sql: Sql, now: Date, ai: boolean): Promise<GraphResponse> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
   const population = await loadPopulation(sql, since, ai);
-  const facts = await loadEntityFacts(sql, population.map((r) => String(r.id)), now);
+  const facts = await loadEntityFacts(sql, population.map((r) => String(r.id)), now, ai);
   const mentionsById = new Map(population.map((r) => [String(r.id), factsFor(facts, String(r.id)).mentions14d]));
   const { kept, capped } = capPopulation(population, mentionsById, MAX_NODES);
-  const edgeRows = await loadEdges(sql, kept.map((r) => String(r.id)), since);
+  const keptIds = kept.map((r) => String(r.id));
+  const edgeRows = ai ? await loadAiEdges(sql, keptIds, since) : await loadEdges(sql, keptIds, since);
   const roleById = await loadRoleMap(sql, kept);
-  const membership = await loadTopicMembership(sql, kept.map((r) => String(r.id)), since, ai);
+  const membership = await loadTopicMembership(sql, keptIds, since, ai);
   return assembleGraph(kept, facts, roleById, edgeRows, capped, now, membership);
 }

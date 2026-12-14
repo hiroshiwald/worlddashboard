@@ -1,5 +1,6 @@
 import type { FeedState, FeedStatus, FeedDay } from "@/lib/server/feed-status";
 import type { CandidateMethod } from "@/lib/server/feed-repair";
+import type { Scope } from "@/lib/ai/scope";
 
 export type StateFilter = FeedState | "all";
 export type SortKey = "name" | "state" | "lastArrivalAt" | "in7d" | "in30d" | "read30d";
@@ -70,7 +71,9 @@ export function ageLabel(iso: string, now: string): string {
   return `${Math.floor(hours / 24)} d ago`;
 }
 
-export function emptyMessage(query: string): string {
+/** feedCount: the feeds in the report, before the filter and the search. */
+export function emptyMessage(query: string, scope: Scope, feedCount: number): string {
+  if (scope === "ai" && feedCount === 0) return "No AI feeds: the source list has no feed with category AI.";
   const q = query.trim();
   if (q === "") return "No feeds match this filter.";
   return `No feeds match \u201C${q}\u201D.`;

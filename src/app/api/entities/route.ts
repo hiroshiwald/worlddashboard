@@ -20,8 +20,9 @@ export const dynamic = "force-dynamic";
 // defaults to last_seen desc; rows also carry growth/sources/nearestTracked. The three modes never overlap: ?view=stats always wins,
 // and among the rest a request with ?name= (even blank) always takes the
 // single-lookup path. ?scope=ai (admin only, src/middleware.ts) narrows
-// stats and list mode to entities named in an AI article; the single name
-// lookup resolves the same in both scopes.
+// stats and list mode to entities named in an AI article, and list rows
+// count from AI articles only (nearestTracked and role stay global); the
+// single name lookup resolves the same in both scopes.
 
 const MAX_NAME_LEN = 200;
 

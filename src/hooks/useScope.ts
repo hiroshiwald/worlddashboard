@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { effectiveScope, parseStoredScope, type Scope } from "@/lib/ai/scope";
+import { parseStoredScope, resolveScope, type Scope } from "@/lib/ai/scope";
 
 const STORAGE_KEY = "wd-scope";
 
 /** The World / AI switch, kept in localStorage like the theme. Only an
- * admin reads AI; everyone else always reads World. */
-export function useScope(admin: boolean): { scope: Scope; setScope: (next: Scope) => void } {
-  const [stored, setStored] = useState<Scope>("world");
+ * admin reads AI; everyone else always reads World. scope is null until
+ * the stored choice is read and, for a stored AI choice, the session
+ * check has answered. */
+export function useScope(admin: boolean, sessionKnown: boolean): { scope: Scope | null; setScope: (next: Scope) => void } {
+  const [stored, setStored] = useState<Scope | null>(null);
 
   useEffect(() => {
     setStored(parseStoredScope(localStorage.getItem(STORAGE_KEY)));
@@ -19,5 +21,5 @@ export function useScope(admin: boolean): { scope: Scope; setScope: (next: Scope
     setStored(next);
   };
 
-  return { scope: effectiveScope(admin, stored), setScope };
+  return { scope: resolveScope(stored, admin, sessionKnown), setScope };
 }

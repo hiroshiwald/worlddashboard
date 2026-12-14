@@ -17,18 +17,23 @@ export function parseScope(params: URLSearchParams): Scope {
   throw new ScopeParamError('scope must be "ai" or absent');
 }
 
-/** True for a GET that reads AI data: any `scope=ai`, or a path under
- * /api/ai/. The middleware requires the admin login for these. */
-export function isAiRead(method: string, pathname: string, params: URLSearchParams): boolean {
-  if (method !== "GET") return false;
+/** True for a request that can read AI data: any `scope=ai`, or a path
+ * under /api/ai/. Every method counts: Next.js answers HEAD with the GET
+ * handler. The middleware requires the admin login for these. */
+export function isAiRequest(pathname: string, params: URLSearchParams): boolean {
   if (pathname === "/api/ai" || pathname.startsWith("/api/ai/")) return true;
   return params.getAll("scope").includes("ai");
 }
 
-/** The stored choice for the admin; World for everyone else. */
-export function effectiveScope(admin: boolean, stored: Scope): Scope {
-  if (!admin) return "world";
-  return stored;
+/** The scope the tabs read: the stored choice for the admin, World for
+ * everyone else. null while it is not known yet: the stored choice is not
+ * read, or it is AI and the session check has not answered. */
+export function resolveScope(stored: Scope | null, admin: boolean, sessionKnown: boolean): Scope | null {
+  if (stored === null) return null;
+  if (stored === "world") return "world";
+  if (!sessionKnown) return null;
+  if (admin) return "ai";
+  return "world";
 }
 
 /** A localStorage value read back as a scope; anything but "ai" is World. */

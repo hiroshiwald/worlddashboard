@@ -63,19 +63,19 @@ describe("assembleEntityFacts", () => {
 describe("loadEntityFacts", () => {
   it("returns an empty map without querying for empty ids", async () => {
     const { sql, calls } = makeSql([]);
-    expect((await loadEntityFacts(sql, [], NOW)).size).toBe(0);
+    expect((await loadEntityFacts(sql, [], NOW, false)).size).toBe(0);
     expect(calls).toHaveLength(0);
   });
 
   it("rejects non-digit ids and more than 2000 ids", async () => {
     const { sql } = makeSql([]);
-    await expect(loadEntityFacts(sql, ["1; DROP"], NOW)).rejects.toThrow();
-    await expect(loadEntityFacts(sql, Array.from({ length: 2001 }, (_, i) => String(i)), NOW)).rejects.toThrow();
+    await expect(loadEntityFacts(sql, ["1; DROP"], NOW, false)).rejects.toThrow();
+    await expect(loadEntityFacts(sql, Array.from({ length: 2001 }, (_, i) => String(i)), NOW, false)).rejects.toThrow();
   });
 
   it("loads merge groups and combined names, three ANY queries and one volume query, with no INTERVAL literal", async () => {
     const { sql, calls } = makeSql([[], [], [entity], [], [], []]);
-    const result = await loadEntityFacts(sql, ["1"], NOW);
+    const result = await loadEntityFacts(sql, ["1"], NOW, false);
     expect(result.get("1")?.id).toBe("1");
     expect(calls).toHaveLength(6);
     expect(calls[0].query).toContain("status <> 'dismissed'");

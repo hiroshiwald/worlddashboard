@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, isAdminToken } from "@/lib/server/session";
-import { isAiRead } from "@/lib/ai/scope";
+import { isAiRequest } from "@/lib/ai/scope";
 
 export const config = { matcher: "/api/:path*" };
 
@@ -21,10 +21,10 @@ export function isGuarded(method: string, pathname: string): boolean {
   return false;
 }
 
-// Admin writes, and every AI read while AI Radar is private (AI-RADAR-PLAN.md 11.1 item 6).
+// Admin writes, and every AI request while AI Radar is private (AI-RADAR-PLAN.md 11.1 item 6).
 function needsAdmin(req: NextRequest): boolean {
   const { pathname, searchParams } = req.nextUrl;
-  return isGuarded(req.method, pathname) || isAiRead(req.method, pathname, searchParams);
+  return isGuarded(req.method, pathname) || isAiRequest(pathname, searchParams);
 }
 
 export async function middleware(req: NextRequest): Promise<NextResponse> {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  ScopeParamError, effectiveScope, isAiRead, parseScope, parseStoredScope, scopeItems, snapshotKey, withScope,
+  ScopeParamError, isAiRequest, parseScope, resolveScope, parseStoredScope, scopeItems, snapshotKey, withScope,
 } from "@/lib/ai/scope";
 import type { FeedItem } from "@/lib/types";
 
@@ -20,30 +20,36 @@ describe("parseScope", () => {
   });
 });
 
-describe("isAiRead", () => {
-  it("is true for a GET with scope=ai, also among other values", () => {
-    expect(isAiRead("GET", "/api/feed", params("scope=ai"))).toBe(true);
-    expect(isAiRead("GET", "/api/feed", params("scope=x&scope=ai"))).toBe(true);
+describe("isAiRequest", () => {
+  it("is true for scope=ai, also among other values", () => {
+    expect(isAiRequest("/api/feed", params("scope=ai"))).toBe(true);
+    expect(isAiRequest("/api/feed", params("scope=x&scope=ai"))).toBe(true);
   });
 
-  it("is true for a GET under /api/ai", () => {
-    expect(isAiRead("GET", "/api/ai/tagging", params(""))).toBe(true);
-    expect(isAiRead("GET", "/api/ai", params(""))).toBe(true);
+  it("is true under /api/ai", () => {
+    expect(isAiRequest("/api/ai/tagging", params(""))).toBe(true);
+    expect(isAiRequest("/api/ai", params(""))).toBe(true);
   });
 
-  it("is false for World reads, look-alike paths and other methods", () => {
-    expect(isAiRead("GET", "/api/feed", params(""))).toBe(false);
-    expect(isAiRead("GET", "/api/feed", params("scope=AI"))).toBe(false);
-    expect(isAiRead("GET", "/api/aim", params(""))).toBe(false);
-    expect(isAiRead("POST", "/api/feed", params("scope=ai"))).toBe(false);
+  it("is false for World requests and look-alike paths", () => {
+    expect(isAiRequest("/api/feed", params(""))).toBe(false);
+    expect(isAiRequest("/api/feed", params("scope=AI"))).toBe(false);
+    expect(isAiRequest("/api/aim", params(""))).toBe(false);
   });
 });
 
-describe("effectiveScope and parseStoredScope", () => {
-  it("gives World to everyone but the admin", () => {
-    expect(effectiveScope(false, "ai")).toBe("world");
-    expect(effectiveScope(true, "ai")).toBe("ai");
-    expect(effectiveScope(true, "world")).toBe("world");
+describe("resolveScope and parseStoredScope", () => {
+  it("gives World to everyone but the admin once the session is known", () => {
+    expect(resolveScope("ai", false, true)).toBe("world");
+    expect(resolveScope("ai", true, true)).toBe("ai");
+    expect(resolveScope("world", true, true)).toBe("world");
+  });
+
+  it("is unknown until the stored choice is read, and for AI until the session answers", () => {
+    expect(resolveScope(null, false, false)).toBeNull();
+    expect(resolveScope(null, true, true)).toBeNull();
+    expect(resolveScope("ai", false, false)).toBeNull();
+    expect(resolveScope("world", false, false)).toBe("world");
   });
 
   it("reads only the exact stored value ai as AI", () => {
