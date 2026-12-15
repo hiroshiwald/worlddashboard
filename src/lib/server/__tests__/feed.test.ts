@@ -10,8 +10,8 @@ import {
   groupEntitiesByArticle,
   paginate,
   toFeedCandidate,
-  matchArticleCandidates,
-  buildTitleIndex,
+  articleCandidates,
+  groupByArticle,
   mergeArticleRows,
   buildTrackedMatcher,
   matchTrackedEntities,
@@ -22,7 +22,6 @@ import {
 } from "../feed";
 import { ScopeParamError } from "../../ai/scope";
 import type { SqlRow } from "../db";
-import { buildCandidateMatcher } from "../../candidate-match";
 
 const ISO = "2026-03-01T12:00:00.000Z";
 
@@ -177,35 +176,49 @@ describe("paginate", () => {
   });
 });
 
-describe("candidate matching", () => {
+describe("article candidates", () => {
   const candidateRow = { name_norm: "okonjo", display_name: "Okonjo", type_hint: "person", first_seen_at: ISO, mention_count: "4" };
   const tracked = { id: "3", name: "Fictional Corp", type: "organization", status: "tracked" as const, role: "satellite" as const, firstSeenAt: ISO };
+  const linked = (norm: string, name: string) => ({ ...candidateRow, name_norm: norm, display_name: name });
+  const names = (row: SqlRow, entities: never[], rows: SqlRow[]) => articleCandidates(row, entities, rows).map((c) => c.name);
+  const article = { title: "Untitled", summary: null, source_name: "AP" };
 
   it("shapes a candidate row", () => {
     expect(toFeedCandidate(candidateRow)).toMatchObject({ nameNorm: "okonjo", name: "Okonjo", typeHint: "person", firstSeenAt: ISO, mentionCount: 4 });
   });
 
-  it("matches names in title or summary and skips names already linked", () => {
-    const matcher = buildCandidateMatcher([
-      toFeedCandidate(candidateRow),
-      toFeedCandidate({ ...candidateRow, name_norm: "fictional corp", display_name: "Fictional Corp" }),
-      toFeedCandidate({ ...candidateRow, name_norm: "lagos", display_name: "Lagos" }),
-    ]);
-    const row = { title: "Fictional Corp hires Okonjo", summary: "Plant opens near Lagos." };
-    const found = matchArticleCandidates(row, [tracked], matcher);
-    expect(found.map((c) => c.name)).toEqual(["Okonjo", "Lagos"]);
+  it("shows every linked name, whether or not the text spells it the same way", () => {
+    const rows = [linked("math 55", "Math 55"), linked("afd", "AfD"), linked("gpt-6.3 astra", "GPT-6.3 Astra")];
+    const row = { ...article, title: "Introducing GPT\u20116.3 Astra" };
+    const found = articleCandidates(row, [], rows);
+    expect(found.map((c) => c.name)).toEqual(["Math 55", "AfD", "GPT-6.3 Astra"]);
     expect(found[0]).not.toHaveProperty("displayName");
   });
 
-  it("skips the article's own source name", () => {
-    const matcher = buildCandidateMatcher([toFeedCandidate({ ...candidateRow, name_norm: "bangkok post", display_name: "Bangkok Post" })]);
-    const row = { title: "Bangkok Post staff vote", summary: null, source_name: "Bangkok Post" };
-    expect(matchArticleCandidates(row, [], matcher)).toEqual([]);
+  it("drops a name already shown as an entity, the source's own name and the publisher suffix", () => {
+    const rows = [linked("fictional corp", "Fictional Corp"), linked("ap", "AP"), linked("the verge", "The Verge"), candidateRow];
+    const row = { ...article, title: "Fictional Corp hires Okonjo - The Verge" };
+    expect(names(row, [tracked] as never[], rows)).toEqual(["Okonjo"]);
   });
 
-  it("handles a null summary", () => {
-    const matcher = buildCandidateMatcher([toFeedCandidate(candidateRow)]);
-    expect(matchArticleCandidates({ title: "No names here", summary: null }, [], matcher)).toEqual([]);
+  it("drops a name inside a longer linked or shown name", () => {
+    const rows = [linked("gemini", "Gemini"), linked("gemini 4", "Gemini 4"), linked("deepmind", "DeepMind")];
+    const shown = [{ ...tracked, name: "Google DeepMind" }] as never[];
+    expect(names(article, shown, rows)).toEqual(["Gemini 4"]);
+  });
+
+  it("drops junk rows: no capital letter, leading punctuation, HTML codes", () => {
+    const rows = [linked("administration", "administration"), linked("- bbc", "- BBC"), linked("outkick", "OutKick&nbsp;Fox News"), linked("k3", "K3")];
+    expect(names(article, [], rows)).toEqual(["K3"]);
+  });
+
+  it("shows nothing for an article with no links", () => {
+    expect(articleCandidates(article, [], [])).toEqual([]);
+  });
+
+  it("groups rows by article id in row order", () => {
+    const grouped = groupByArticle([{ article_id: "2", n: 1 }, { article_id: "1", n: 2 }, { article_id: "2", n: 3 }]);
+    expect([...grouped.entries()].map(([id, rows]) => [id, rows.map((r) => r.n)])).toEqual([["2", [1, 3]], ["1", [2]]]);
   });
 });
 
@@ -324,39 +337,6 @@ describe("first-party actor matching", () => {
   });
 });
 
-describe("candidate sample_titles links", () => {
-  const cand = (norm: string, name: string, titles: unknown) => ({
-    name_norm: norm, display_name: name, type_hint: "organization", first_seen_at: ISO, mention_count: 2, sample_titles: titles,
-  });
-  const run = (title: string, rows: SqlRow[], extra: SqlRow = {}, entities: never[] = []) =>
-    matchArticleCandidates(
-      { title, summary: null, source_name: "AP", ...extra },
-      entities,
-      buildCandidateMatcher(rows.map(toFeedCandidate)),
-      buildTitleIndex(rows),
-    ).map((c) => c.nameNorm);
-
-  it("links a plural and a short name through the raw title", () => {
-    const rows = [cand("lionfish uuv", "Lionfish UUV", ["Navy buys Lionfish UUVs"]), cand("hii", "HII", ["HII wins contract"])];
-    expect(run("Navy buys Lionfish UUVs", rows)).toEqual(["lionfish uuv"]);
-    expect(run("HII wins contract", rows)).toEqual(["hii"]);
-  });
-
-  it("dedupes a name found by text and by title", () => {
-    expect(run("Okonjo speaks", [cand("okonjo", "Okonjo", ["Okonjo speaks"])])).toEqual(["okonjo"]);
-  });
-
-  it("keeps the publisher exclusion and ignores non-array sample_titles", () => {
-    expect(run("Wire story", [cand("ap", "AP", ["Wire story"])])).toEqual([]);
-    expect(run("Wire story", [cand("hii", "HII", null)])).toEqual([]);
-  });
-
-  it("skips a name already linked as an entity", () => {
-    const linked = [{ id: "3", name: "HII", type: "organization", status: "tracked", role: "satellite", firstSeenAt: ISO }] as never[];
-    expect(run("HII wins contract", [cand("hii", "HII", ["HII wins contract"])], {}, linked)).toEqual([]);
-  });
-});
-
 describe("mergeArticleRows", () => {
   const row = (id: string, name: string, aliases: string[], followed: boolean, article = "9") => ({
     article_id: article, entity_id: id, canonical_name: name, type: "organization", status: "tracked",
@@ -421,6 +401,37 @@ describe("loadFeed with q", () => {
     expect(search.text).not.toContain("50");
     expect(result.items).toHaveLength(1);
     expect(result.nextCursor).not.toBeNull();
+  });
+});
+
+describe("loadFeed candidates", () => {
+  const row = { id: "1", title: "How AI is impacting Math 55 at Harvard", link: "l", source_name: "s", source_category: "c", first_seen_at: ISO, published_at: null, title_en: null, summary: null };
+  const math55 = { article_id: "1", name_norm: "math 55", display_name: "Math 55", type_hint: "other", first_seen_at: ISO, mention_count: 1 };
+
+  it("shows each article only the names linked to it, read through the duplicate group's head", async () => {
+    const calls: { text: string; values: unknown[] }[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("?");
+      calls.push({ text, values });
+      if (/FROM articles WHERE/.test(text)) return [row, { ...row, id: "2", title: "Math 55 again" }];
+      if (/JOIN candidate_articles/.test(text)) return [math55];
+      return [];
+    });
+    const result = await loadFeed(sql, { limit: 5, before: null, after: null, q: null, scope: "world" });
+    expect(result.items.map((a) => [a.id, a.candidates.map((c) => c.name)])).toEqual([["1", ["Math 55"]], ["2", []]]);
+    const query = calls.find((c) => /JOIN candidate_articles/.test(c.text)) as { text: string; values: unknown[] };
+    expect(query.text).toContain("COALESCE(a.dup_group_id, a.id)");
+    expect(query.values).toContainEqual(["1", "2"]);
+  });
+
+  it("makes no candidate query for an empty page", async () => {
+    const texts: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      texts.push(strings.join("?"));
+      return [];
+    });
+    await loadFeed(sql, { limit: 5, before: null, after: null, q: null, scope: "world" });
+    expect(texts.some((text) => /candidate_articles/.test(text))).toBe(false);
   });
 });
 

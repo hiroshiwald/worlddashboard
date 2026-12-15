@@ -2,7 +2,7 @@ import type { Sql, SqlRow } from "./db";
 import { attachEntityRoles, type EntityRole } from "./entity-admin";
 import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
-import { buildCandidateMatcher, carriesOwnName, foldText, isMatchableName, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, isCleanName, isMatchableName, keepLongest, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
 import { sourceActor } from "../source-actor";
 
@@ -17,8 +17,8 @@ export interface FeedEntity {
   firstSeenAt: string;
 }
 
-/** An untracked name (entity_candidates row) whose name appears in the
- * article's title or summary. Matched at read time; see candidate-match.ts. */
+/** An untracked name (entity_candidates row) that extraction found in this
+ * article (candidate_articles). */
 export interface FeedCandidate {
   nameNorm: string;
   name: string;
@@ -66,9 +66,6 @@ const MAX_LIMIT = 100;
 const MIN_QUERY_LEN = 2;
 const MAX_QUERY_LEN = 100;
 const ENTITY_STATUSES = new Set(["candidate", "tracked", "dismissed"]);
-// Candidates seen up to this long before the page's oldest article can match it.
-const CANDIDATE_PAD_MS = 3 * 24 * 60 * 60 * 1000;
-const MAX_CANDIDATES = 3000;
 
 export function encodeCursor(cursor: Cursor): string {
   return Buffer.from(`${cursor.firstSeenAt}|${cursor.id}`, "utf8").toString("base64url");
@@ -194,43 +191,29 @@ function publisherNames(row: SqlRow): Set<string> {
   return names;
 }
 
-type MatchableCandidate = FeedCandidate & { displayName: string };
-
-/** Pure. Raw article title -> candidates that list it in sample_titles. Links
- * names the text matcher misses ("Lionfish UUVs" vs "Lionfish UUV", "HII"). */
-export function buildTitleIndex(candidateRows: SqlRow[]): Map<string, MatchableCandidate[]> {
-  const index = new Map<string, MatchableCandidate[]>();
-  for (const row of candidateRows) {
-    if (!Array.isArray(row.sample_titles)) continue;
-    const candidate = toFeedCandidate(row);
-    for (const title of row.sample_titles as unknown[]) {
-      if (typeof title !== "string") continue;
-      const list = index.get(title) ?? [];
-      list.push(candidate);
-      index.set(title, list);
-    }
-  }
-  return index;
-}
-
-/** Pure. Candidates whose name is in the title (publisher suffix removed) or
- * summary, or who list the article's raw title in sample_titles, minus names
- * already linked as entities and the source's own name. One per nameNorm. */
-export function matchArticleCandidates(
-  row: SqlRow,
-  entities: FeedEntity[],
-  matcher: CandidateMatcher<MatchableCandidate>,
-  titleIndex: Map<string, MatchableCandidate[]> = new Map(),
-): FeedCandidate[] {
+/** Pure. The names extraction linked to this article, minus junk
+ * (isCleanName), names already shown as entities, the source's own name, and
+ * a name inside a longer one ("Gemini" when "Gemini 4" is linked). */
+export function articleCandidates(row: SqlRow, entities: FeedEntity[], linkedRows: SqlRow[]): FeedCandidate[] {
   const exclude = publisherNames(row);
   for (const entity of entities) exclude.add(foldText(entity.name));
-  const byNorm = new Map<string, MatchableCandidate>();
-  const linked = titleIndex.get(String(row.title)) ?? [];
-  for (const candidate of [...matcher.match(articleText(row), exclude), ...linked]) {
-    if (exclude.has(foldText(candidate.displayName))) continue;
-    if (!byNorm.has(candidate.nameNorm)) byNorm.set(candidate.nameNorm, candidate);
+  const found = linkedRows
+    .map(toFeedCandidate)
+    .filter((candidate) => isCleanName(candidate.displayName) && !exclude.has(foldText(candidate.displayName)))
+    .map((candidate) => ({ candidate, folded: foldText(candidate.displayName) }));
+  return keepLongest(found, exclude).map(({ displayName: _unused, ...candidate }) => candidate);
+}
+
+/** Pure. Rows grouped by their article_id, keeping row order. */
+export function groupByArticle(rows: SqlRow[]): Map<string, SqlRow[]> {
+  const grouped = new Map<string, SqlRow[]>();
+  for (const row of rows) {
+    const key = String(row.article_id);
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
   }
-  return [...byNorm.values()].map(({ displayName: _unused, ...candidate }) => candidate);
+  return grouped;
 }
 
 /** One matchable name form (canonical name or alias) of a tracked entity. */
@@ -416,14 +399,16 @@ async function loadMergedNames(sql: Sql): Promise<SqlRow[]> {
     FROM entities m JOIN entities main ON main.id = m.merged_into WHERE main.status = 'tracked' ORDER BY m.id`;
 }
 
-async function loadCandidates(sql: Sql, pageRows: SqlRow[]): Promise<SqlRow[]> {
-  if (pageRows.length === 0) return [];
-  let oldest = Infinity;
-  for (const row of pageRows) oldest = Math.min(oldest, new Date(toIso(row.first_seen_at)).getTime());
-  const since = new Date(oldest - CANDIDATE_PAD_MS).toISOString();
-  return sql`SELECT name_norm, display_name, type_hint, first_seen_at, mention_count, sample_titles
-    FROM entity_candidates WHERE last_seen_at >= ${since}::timestamptz
-    ORDER BY mention_count DESC, name_norm LIMIT ${MAX_CANDIDATES}`;
+/** Untracked names linked to each page article. Only cluster heads are
+ * extracted, so a duplicate row shows its head's names (dup_group_id). */
+async function loadLinkedCandidates(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
+  if (articleIds.length === 0) return [];
+  return sql`SELECT a.id AS article_id, c.name_norm, c.display_name, c.type_hint, c.first_seen_at, c.mention_count
+    FROM articles a
+    JOIN candidate_articles ca ON ca.article_id = COALESCE(a.dup_group_id, a.id)
+    JOIN entity_candidates c ON c.name_norm = ca.name_norm
+    WHERE a.id = ANY(${articleIds}::bigint[])
+    ORDER BY a.id, c.mention_count DESC, c.name_norm`;
 }
 
 async function loadRoles(sql: Sql, entityRows: SqlRow[]): Promise<Map<string, EntityRole>> {
@@ -512,12 +497,12 @@ async function buildArticleEntities(sql: Sql, pageRows: SqlRow[]): Promise<Map<s
 export async function loadFeed(sql: Sql, params: FeedParams): Promise<FeedResponse> {
   const [rows, lastIngest] = await Promise.all([loadArticlePage(sql, params), getLastIngestAt(sql)]);
   const { pageRows, nextCursor } = paginate(rows, params);
-  const [byArticle, candidateRows] = await Promise.all([buildArticleEntities(sql, pageRows), loadCandidates(sql, pageRows)]);
-  const matcher = buildCandidateMatcher(candidateRows.map(toFeedCandidate));
-  const titleIndex = buildTitleIndex(candidateRows);
+  const ids = pageRows.map((row) => String(row.id));
+  const [byArticle, candidateRows] = await Promise.all([buildArticleEntities(sql, pageRows), loadLinkedCandidates(sql, ids)]);
+  const linked = groupByArticle(candidateRows);
   const items = pageRows.map((row) => {
     const entities = byArticle.get(String(row.id)) ?? [];
-    return toFeedArticle(row, entities, matchArticleCandidates(row, entities, matcher, titleIndex));
+    return toFeedArticle(row, entities, articleCandidates(row, entities, linked.get(String(row.id)) ?? []));
   });
   return {
     items,

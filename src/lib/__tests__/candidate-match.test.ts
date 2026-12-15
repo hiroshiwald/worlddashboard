@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isCleanName, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
 
 const c = (displayName: string) => ({ nameNorm: displayName.toLowerCase(), displayName });
 
@@ -39,6 +39,17 @@ describe("buildCandidateMatcher", () => {
 describe("foldText", () => {
   it("removes accents and lowercases", () => {
     expect(foldText("Ñandú Élan")).toBe("nandu elan");
+  });
+});
+
+describe("isCleanName", () => {
+  it("keeps short names and rejects junk", () => {
+    expect(isCleanName("K3")).toBe(true);
+    expect(isCleanName("AfD")).toBe(true);
+    expect(isMatchableName("AfD")).toBe(false);
+    expect(isCleanName("administration")).toBe(false);
+    expect(isCleanName("- BBC")).toBe(false);
+    expect(isCleanName("OutKick&nbsp;Fox News")).toBe(false);
   });
 });
 

@@ -1,0 +1,78 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { Pool } from "pg";
+import { makePgSql, freshSchema } from "../helpers/pg-sql";
+import { loadFeed } from "../../feed";
+import type { Sql } from "../../db";
+
+// Newsfeed name tags on real Postgres: a row shows the names extraction
+// linked to it (candidate_articles), however many other names exist.
+const TEST_SCHEMA = "wd_test_feed";
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const pool = TEST_DATABASE_URL
+  ? new Pool({ connectionString: TEST_DATABASE_URL, options: `-c search_path=${TEST_SCHEMA}` })
+  : null;
+const sql: Sql | null = pool ? makePgSql(pool) : null;
+
+let seq = 0;
+
+async function insertArticle(title: string, dupGroupId: number | null = null): Promise<number> {
+  seq += 1;
+  const [row] = await sql!`
+    INSERT INTO articles (content_hash, title_signature, title, link, published_at, source_name, source_category, source_tier, first_seen_at, dup_group_id)
+    VALUES (${`h${seq}`}, ${`s${seq}`}, ${title}, ${`https://x.example/${seq}`}, now(), 'Wire', 'world', '1',
+            now() - make_interval(secs => ${100 - seq}::int), ${dupGroupId})
+    RETURNING id
+  `;
+  return Number(row.id);
+}
+
+async function insertCandidate(norm: string, display: string, mentions: number, articleIds: number[]): Promise<void> {
+  await sql!`
+    INSERT INTO entity_candidates (name_norm, display_name, type_hint, first_seen_at, last_seen_at, mention_count, source_names, day_count, sample_titles)
+    VALUES (${norm}, ${display}, 'other', now(), now(), ${mentions}, '{}', 1, '{}')
+  `;
+  for (const id of articleIds) await sql!`INSERT INTO candidate_articles (name_norm, article_id) VALUES (${norm}, ${id})`;
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
+  const ids: Record<string, number> = {};
+
+  beforeAll(async () => {
+    await freshSchema(pool!, TEST_SCHEMA);
+    // 3,001 names seen today and mentioned more often than Math 55: the old
+    // read-time list kept the top 3,000 by mentions and dropped Math 55.
+    await sql!`
+      INSERT INTO entity_candidates (name_norm, display_name, type_hint, first_seen_at, last_seen_at, mention_count, source_names, day_count, sample_titles)
+      SELECT 'filler ' || g, 'Filler ' || g, 'other', now(), now(), 2 + g % 49, '{}', 1, '{}' FROM generate_series(1, 3001) g
+    `;
+    ids.head = await insertArticle("How AI is impacting Math 55 at Harvard");
+    ids.member = await insertArticle("How AI is impacting Math 55 at Harvard - Other Outlet", ids.head);
+    ids.unlinked = await insertArticle("Math 55 alumni react in the press");
+    ids.junk = await insertArticle("In The news today");
+    await insertCandidate("math 55", "Math 55", 1, [ids.head]);
+    await insertCandidate("in the", "In The", 1, [ids.junk]);
+  });
+
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  async function tagsById(): Promise<Map<number, string[]>> {
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    return new Map(feed.items.map((a) => [Number(a.id), a.candidates.map((c) => c.name)]));
+  }
+
+  it("shows a once-mentioned name on the article it was found in", async () => {
+    expect((await tagsById()).get(ids.head)).toEqual(["Math 55"]);
+  });
+
+  it("shows the head's names on a duplicate row", async () => {
+    expect((await tagsById()).get(ids.member)).toEqual(["Math 55"]);
+  });
+
+  it("does not copy a name to another article whose text contains it", async () => {
+    const tags = await tagsById();
+    expect(tags.get(ids.unlinked)).toEqual([]);
+    expect(tags.get(ids.junk)).toEqual(["In The"]);
+  });
+});
