@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { Pool } from "pg";
 import { makePgSql, freshSchema } from "../helpers/pg-sql";
 import { loadFeed } from "../../feed";
+import { decideCandidate, loadCandidate } from "../../candidate-actions";
 import type { Sql } from "../../db";
 
 // Newsfeed name tags on real Postgres: a row shows the names extraction
@@ -68,6 +69,17 @@ describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
 
   it("shows the head's names on a duplicate row", async () => {
     expect((await tagsById()).get(ids.member)).toEqual(["Math 55"]);
+  });
+
+  it("keeps a name on a duplicate row after the owner tracks it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ search: [] }) }));
+    await insertCandidate("k3", "K3", 1, [ids.head]);
+    const candidate = await loadCandidate(sql!, "k3");
+    await decideCandidate(sql!, candidate!, "watch", new Date());
+    vi.unstubAllGlobals();
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    const member = feed.items.find((a) => Number(a.id) === ids.member);
+    expect(member?.entities.map((e) => [e.name, e.status])).toEqual([["K3", "tracked"]]);
   });
 
   it("does not copy a name to another article whose text contains it", async () => {

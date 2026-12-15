@@ -378,13 +378,17 @@ async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> 
     ORDER BY first_seen_at DESC, id DESC LIMIT ${fetchCount}`;
 }
 
+/** Entities linked to each page article or to its duplicate group's head:
+ * only heads are extracted, and a Track on a duplicate row links the head. */
 async function loadArticleEntities(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
   if (articleIds.length === 0) return [];
-  return sql`SELECT ae.article_id, e.id AS entity_id, e.canonical_name, e.type, e.status, e.followed,
+  return sql`SELECT a.id AS article_id, e.id AS entity_id, e.canonical_name, e.type, e.status, e.followed,
       e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at
-    FROM article_entities ae JOIN entities e ON e.id = ae.entity_id
-    WHERE ae.article_id = ANY(${articleIds}::bigint[])
-    ORDER BY ae.article_id, e.id`;
+    FROM articles a
+    JOIN article_entities ae ON ae.article_id IN (a.id, a.dup_group_id)
+    JOIN entities e ON e.id = ae.entity_id
+    WHERE a.id = ANY(${articleIds}::bigint[])
+    ORDER BY a.id, e.id`;
 }
 
 async function loadTrackedEntities(sql: Sql): Promise<SqlRow[]> {
@@ -399,13 +403,14 @@ async function loadMergedNames(sql: Sql): Promise<SqlRow[]> {
     FROM entities m JOIN entities main ON main.id = m.merged_into WHERE main.status = 'tracked' ORDER BY m.id`;
 }
 
-/** Untracked names linked to each page article. Only cluster heads are
- * extracted, so a duplicate row shows its head's names (dup_group_id). */
+/** Untracked names linked to each page article or to its duplicate group's
+ * head (only heads are extracted). A member whose head retention deleted
+ * loses its dup_group_id and so its names; that happens only near 30 days. */
 async function loadLinkedCandidates(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
   if (articleIds.length === 0) return [];
-  return sql`SELECT a.id AS article_id, c.name_norm, c.display_name, c.type_hint, c.first_seen_at, c.mention_count
+  return sql`SELECT DISTINCT a.id AS article_id, c.name_norm, c.display_name, c.type_hint, c.first_seen_at, c.mention_count
     FROM articles a
-    JOIN candidate_articles ca ON ca.article_id = COALESCE(a.dup_group_id, a.id)
+    JOIN candidate_articles ca ON ca.article_id IN (a.id, a.dup_group_id)
     JOIN entity_candidates c ON c.name_norm = ca.name_norm
     WHERE a.id = ANY(${articleIds}::bigint[])
     ORDER BY a.id, c.mention_count DESC, c.name_norm`;

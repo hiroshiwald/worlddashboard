@@ -126,12 +126,18 @@ export function matchKey(name: string): string {
   return foldText(trimmed);
 }
 
-/** Drops a match whose name sits inside a longer matched or excluded name
- * ("Daily News" inside "Hurriyet Daily News"). */
+/** Drops a match whose name sits, as whole words, inside a longer matched or
+ * excluded name ("Daily News" inside "Hurriyet Daily News"). Letters inside a
+ * word do not count: "IRA" stays next to "Iran". */
 export function keepLongest<T>(found: { candidate: T; folded: string }[], exclude: Set<string>): T[] {
   const covering = [...found.map((entry) => entry.folded), ...exclude];
   return found
-    .filter((entry) => !covering.some((other) => other.length > entry.folded.length && other.includes(entry.folded)))
+    .filter((entry) => {
+      const longer = covering.filter((other) => other.length > entry.folded.length && other.includes(entry.folded));
+      if (longer.length === 0) return true;
+      const pattern = wholeWordPattern(entry.folded);
+      return !longer.some((other) => pattern.test(other));
+    })
     .map((entry) => entry.candidate);
 }
 

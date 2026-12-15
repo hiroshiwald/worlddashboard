@@ -207,6 +207,12 @@ describe("article candidates", () => {
     expect(names(article, shown, rows)).toEqual(["Gemini 4"]);
   });
 
+  it("keeps a short name whose letters sit inside a longer word", () => {
+    const shown = [{ ...tracked, name: "Iran" }] as never[];
+    const row = { ...article, source_name: "Financial Times" };
+    expect(names(row, shown, [linked("ira", "IRA"), linked("anc", "ANC")])).toEqual(["IRA", "ANC"]);
+  });
+
   it("drops junk rows: no capital letter, leading punctuation, HTML codes", () => {
     const rows = [linked("administration", "administration"), linked("- bbc", "- BBC"), linked("outkick", "OutKick&nbsp;Fox News"), linked("k3", "K3")];
     expect(names(article, [], rows)).toEqual(["K3"]);
@@ -391,10 +397,10 @@ describe("loadFeed with q", () => {
     const calls: { text: string; values: unknown[] }[] = [];
     const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       calls.push({ text: strings.join("?"), values });
-      return /FROM articles a/.test(strings.join("")) ? [row, { ...row, id: "0" }] : [];
+      return /WITH hits AS/.test(strings.join("")) ? [row, { ...row, id: "0" }] : [];
     });
     const result = await loadFeed(sql, { limit: 1, before: null, after: null, q: "50%", scope: "world" });
-    const search = calls.find((c) => c.text.includes("FROM articles a")) as { text: string; values: unknown[] };
+    const search = calls.find((c) => c.text.includes("WITH hits AS")) as { text: string; values: unknown[] };
     expect(search.text).toContain("ILIKE");
     expect(search.values).toContain("%50\\%%");
     expect(search.values).toContain(2);
@@ -420,7 +426,9 @@ describe("loadFeed candidates", () => {
     const result = await loadFeed(sql, { limit: 5, before: null, after: null, q: null, scope: "world" });
     expect(result.items.map((a) => [a.id, a.candidates.map((c) => c.name)])).toEqual([["1", ["Math 55"]], ["2", []]]);
     const query = calls.find((c) => /JOIN candidate_articles/.test(c.text)) as { text: string; values: unknown[] };
-    expect(query.text).toContain("COALESCE(a.dup_group_id, a.id)");
+    expect(query.text).toContain("ca.article_id IN (a.id, a.dup_group_id)");
+    const entityQuery = calls.find((c) => /JOIN article_entities/.test(c.text)) as { text: string; values: unknown[] };
+    expect(entityQuery.text).toContain("ae.article_id IN (a.id, a.dup_group_id)");
     expect(query.values).toContainEqual(["1", "2"]);
   });
 

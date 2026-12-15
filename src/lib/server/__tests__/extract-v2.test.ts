@@ -88,6 +88,12 @@ describe("extractCandidates", () => {
     });
   });
 
+  it("acronym layer skips words in a run of capital words", () => {
+    const norms = (text: string) => extractCandidates(text, "").filter((c) => c.layer === "acronym").map((c) => c.norm);
+    expect(norms("THE BIG SHOW tonight")).toEqual([]);
+    expect(norms("LOS ANGELES (AP) Police said K3 left")).toEqual(["ap", "k3"]);
+  });
+
   it("acronym layer skips stoplisted words and dictionary-owned terms", () => {
     const candidates = extractCandidates("The CEO met NATO officials today.", "");
     expect(candidates.find((c) => c.norm === "ceo")).toBeUndefined();
