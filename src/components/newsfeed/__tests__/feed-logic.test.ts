@@ -10,6 +10,7 @@ import {
   applyEntityStatus,
   applyCandidateStatus,
   mergeNewer,
+  replaceShown,
   rowEntities,
   type FeedArticle,
 } from "../feed-logic";
@@ -122,6 +123,14 @@ describe("state changes", () => {
   it("merges newer articles once, on top", () => {
     const merged = mergeNewer([article({ id: "1" })], [article({ id: "2" }), article({ id: "1" })]);
     expect(merged.map((a) => a.id)).toEqual(["2", "1"]);
+  });
+});
+
+describe("replaceShown", () => {
+  it("swaps in fresh copies by id, keeps order, and adds no new rows", () => {
+    const fresh = [article({ id: "9", title: "new" }), article({ id: "2", title: "fresh 2" })];
+    const replaced = replaceShown([article({ id: "1", title: "old 1" }), article({ id: "2", title: "old 2" })], fresh);
+    expect(replaced.map((a) => [a.id, a.title])).toEqual([["1", "old 1"], ["2", "fresh 2"]]);
   });
 });
 

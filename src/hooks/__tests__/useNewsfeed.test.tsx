@@ -107,6 +107,44 @@ describe("useNewsfeed", () => {
     expect(result.current.pendingCount).toBe(0);
   });
 
+  it("refreshes rows on screen and held one poll after a run adds articles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let polls = 0;
+    let pageCalls = 0;
+    const fetchFn = stubFetch((url) => {
+      if (url.includes("after=")) {
+        polls += 1;
+        const items = polls === 1 ? [item("2", { candidates: [] })] : [];
+        return { body: { items, nextCursor: null, lastIngestAt: "2026-11-16T12:00:00.000Z" } };
+      }
+      if (url.startsWith("/api/feed")) {
+        pageCalls += 1;
+        const named = pageCalls > 1;
+        const rows = named ? [item("2"), item("1")] : [item("1", { candidates: [] })];
+        return { body: { items: rows, nextCursor: null, lastIngestAt: "2026-11-16T11:00:00.000Z" } };
+      }
+      return { body: { entities: [] } };
+    });
+    const { result } = renderHook(() => useNewsfeed(), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    expect(pageCalls).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(result.current.items[0].candidates).toHaveLength(1));
+    act(() => result.current.showPending());
+    expect(result.current.items.map((a) => [a.id, a.candidates.length])).toEqual([["2", 1], ["1", 1]]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(pageCalls).toBe(2);
+    expect(fetchFn.mock.calls.filter(([u]) => String(u) === "/api/feed?limit=100")).toHaveLength(1);
+  });
+
   it("AI scope sends scope=ai on the page, the growth call, the poll and the next page", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetchFn = stubFetch((url) => {

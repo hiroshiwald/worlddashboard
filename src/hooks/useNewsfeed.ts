@@ -5,6 +5,7 @@ import {
   parseFeedResponse,
   cursorOf,
   mergeNewer,
+  replaceShown,
   applyEntityStatus,
   applyCandidateStatus,
   type FeedArticle,
@@ -226,29 +227,53 @@ function usePages(q: string | null, scope: Scope): Pages {
   return { items, setItems, nextCursor, lastIngestAt, loading, loadingMore, error, dbUnconfigured, reload, loadMore, setLastIngestAt };
 }
 
+type SetArticles = React.Dispatch<React.SetStateAction<FeedArticle[]>>;
+
+/** A run stores its articles first and the names found in earlier articles
+ * after, within its 60 s limit. So once a poll sees a new lastIngestAt, the
+ * next poll refetches the newest rows and swaps in their fresh copies, shown
+ * and held, so rows already on screen get their new names. */
+function useRowRefresh(setItems: SetArticles, setPending: SetArticles, scope: Scope) {
+  const due = useRef(false);
+  const refreshIfDue = useCallback(async () => {
+    if (!due.current) return;
+    const page = parseFeedResponse(await getJson(feedUrl({ limit: String(POLL_LIMIT) }, null, scope)));
+    setItems((prev) => replaceShown(prev, page.items));
+    setPending((prev) => replaceShown(prev, page.items));
+    due.current = false;
+  }, [setItems, setPending, scope]);
+  const markDue = useCallback(() => {
+    due.current = true;
+  }, []);
+  return { refreshIfDue, markDue };
+}
+
 /** Polls ?after=<newest> every 60 s while visible and not paused. Held
  * articles wait in `pending` until showPending; the list never moves on its own. */
 function usePolling(pages: Pages, searching: boolean, scope: Scope) {
   const [pending, setPending] = useState<FeedArticle[]>([]);
   const [paused, setPaused] = useState(false);
   const [pollError, setPollError] = useState(false);
-  const latest = useRef({ pending, items: pages.items });
-  latest.current = { pending, items: pages.items };
+  const latest = useRef({ pending, items: pages.items, lastIngestAt: pages.lastIngestAt });
+  latest.current = { pending, items: pages.items, lastIngestAt: pages.lastIngestAt };
   const { setLastIngestAt } = pages;
+  const { refreshIfDue, markDue } = useRowRefresh(pages.setItems, setPending, scope);
 
   const pollOnce = useCallback(async () => {
     const newest = latest.current.pending[0] ?? latest.current.items[0];
     if (newest === undefined || searching) return;
     try {
+      await refreshIfDue();
       const page = parseFeedResponse(await getJson(feedUrl({ after: cursorOf(newest), limit: String(POLL_LIMIT) }, null, scope)));
       setPending((prev) => mergeNewer(prev, page.items));
+      if (page.lastIngestAt !== latest.current.lastIngestAt) markDue();
       setLastIngestAt(page.lastIngestAt);
       setPollError(false);
     } catch (err) {
       console.warn("newsfeed: poll failed", err);
       setPollError(true);
     }
-  }, [setLastIngestAt, searching, scope]);
+  }, [setLastIngestAt, searching, scope, refreshIfDue, markDue]);
 
   useEffect(() => {
     if (paused) return undefined;
