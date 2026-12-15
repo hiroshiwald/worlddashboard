@@ -14,6 +14,7 @@ const computeWarmupState = vi.fn();
 // pass `sql` through to (mocked) helper functions.
 const mockSql = vi.fn(async () => []);
 const tryAcquireLock = vi.fn();
+const getLastIngestAt = vi.fn();
 
 vi.mock("@/lib/feed-fetcher", () => ({
   fetchAllFeeds: (...args: unknown[]) => fetchAllFeeds(...args),
@@ -24,6 +25,7 @@ vi.mock("@/lib/server/db", () => ({
 vi.mock("@/lib/server/tick", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/server/tick")>()),
   tryAcquireLock: (...args: unknown[]) => tryAcquireLock(...args),
+  getLastIngestAt: (...args: unknown[]) => getLastIngestAt(...args),
 }));
 vi.mock("@/lib/server/ingest-writer", () => ({
   persistArticles: (...args: unknown[]) => persistArticles(...args),
@@ -92,12 +94,19 @@ describe("POST /api/ingest stage attribution", () => {
     expect(body.cpuMs).toBeGreaterThanOrEqual(0);
   });
 
-  it("skips the run when another run holds the lock", async () => {
+  it("skips the run when another run holds the lock, and reports the newest article's time", async () => {
     tryAcquireLock.mockResolvedValue(false);
+    getLastIngestAt.mockResolvedValue(new Date("2026-12-15T18:15:00.000Z"));
     const res = await POST(authedRequest());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ triggered: false, reason: "locked" });
+    expect(await res.json()).toEqual({ triggered: false, reason: "locked", lastIngestAt: "2026-12-15T18:15:00.000Z" });
     expect(fetchAllFeeds).not.toHaveBeenCalled();
+  });
+
+  it("checks the key before it touches the lock", async () => {
+    const res = await POST(new NextRequest("http://localhost/api/ingest", { method: "POST" }));
+    expect(res.status).toBe(401);
+    expect(tryAcquireLock).not.toHaveBeenCalled();
   });
 
   it("returns 503 without touching the lock when DATABASE_URL is unset", async () => {

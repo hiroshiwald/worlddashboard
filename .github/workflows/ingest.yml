@@ -19,6 +19,11 @@ jobs:
             exit 0
           fi
           if [ "$(echo "$body" | jq -r '.reason // ""')" = "locked" ]; then
+            last=$(echo "$body" | jq -r '.lastIngestAt // ""')
+            if [ -z "$last" ] || [ $(( $(date +%s) - $(date -d "$last" +%s) )) -gt 10800 ]; then
+              echo "::error::another run holds the lock and the newest article is older than 3 hours (${last:-none})"
+              exit 1
+            fi
             echo "Another run started in the last 10 minutes; skipped."
             exit 0
           fi

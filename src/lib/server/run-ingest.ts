@@ -130,8 +130,9 @@ export interface IngestResult {
 // distinguish a feed-fetch outage from an entity-step bug. Callers (both
 // /api/ingest and /api/tick) turn this into a NextResponse themselves, so
 // this stays a plain data result rather than importing next/server.
-/** Processor time this process used since `start`, in ms. A run has its
- * instance to itself, so this is the Active CPU that Vercel counts. */
+/** Processor time the whole process used since `start`, in ms. Vercel can
+ * serve other requests on the same instance during a run, so this is an
+ * upper bound on the run's own Active CPU. */
 function cpuMsSince(start: NodeJS.CpuUsage): number {
   const used = process.cpuUsage(start);
   return Math.round((used.user + used.system) / 1000);
