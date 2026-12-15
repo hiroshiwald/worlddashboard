@@ -406,6 +406,37 @@ describe("processNewArticles resolution order and idempotency", () => {
     }
   });
 
+  it("links a first-party source's actor when the title does not name it", async () => {
+    const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) {
+        return [{ ...headRow, title: "Can Your Agent's Memory Find the Answer? Introducing recall-eval", source_name: "Hugging Face Blog" }];
+      }
+      if (call.query.includes("SELECT id, canonical_name, type, aliases")) {
+        return [{ id: "696", canonical_name: "Hugging Face", type: "company", aliases: [], status: "tracked" }];
+      }
+      return [];
+    }));
+
+    await processNewArticles(sql);
+
+    expect(findCall(calls, "INSERT INTO article_entities")!.values[1]).toEqual([696]);
+  });
+
+  it("creates the actor entity when the registry does not hold it", async () => {
+    const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) return [{ ...headRow, title: "A new evolutionary model merge", source_name: "Sakana AI" }];
+      if (call.query.includes("SELECT id, canonical_name, type, aliases")) return [];
+      if (call.query.includes("INSERT INTO entities")) return [{ id: "900", canonical_name: "Sakana AI" }];
+      return [];
+    }));
+
+    const stats = await processNewArticles(sql);
+
+    expect(stats.newEntities).toBe(1);
+    expect(findCall(calls, "INSERT INTO entities")!.values[1]).toEqual(["Sakana AI"]);
+    expect(findCall(calls, "INSERT INTO article_entities")!.values[1]).toEqual([900]);
+  });
+
   it("resolves a new surface form by its LLM wiki title and stores it as an alias", async () => {
     const { sql, calls } = makeMockSql(withNoPendingBatch((call) => {
       if (call.query.includes("FROM articles a")) return [{ ...headRow, title: "WIKIHIT wins Navy contract", summary: "" }];
@@ -729,11 +760,23 @@ describe("pending batch: still in_progress", () => {
   });
 });
 
-describe("pending batch: abandoned after 6h", () => {
+describe("pending batch: past 6h", () => {
   const pendingHead = {
     id: "1", title: "Russia announces new policy.", summary: "",
     published_at: "2026-07-15T09:00:00Z", first_seen_at: "2026-07-15T09:00:00Z", source_name: "Source A",
   };
+  const submittedAt = new Date(Date.now() - 7 * 60 * 60_000).toISOString(); // 7h old
+
+  function makeSql() {
+    return makeMockSql((call) => {
+      if (call.query.includes("FROM llm_batches")) return [{ batch_id: "batch_1", submitted_at: submittedAt, article_ids: ["1"] }];
+      if (call.query.includes("FROM articles a") && !call.query.includes("dup_group_id")) return [pendingHead];
+      if (call.query.includes("SELECT id, canonical_name, type, aliases")) return [];
+      if (call.query.includes("INSERT INTO entities")) return [{ id: "5", canonical_name: "Russia" }];
+      if (call.query.includes("SELECT name_norm")) return [];
+      return [];
+    });
+  }
 
   beforeEach(() => {
     vi.mocked(isLlmConfigured).mockReturnValue(true);
@@ -742,25 +785,55 @@ describe("pending batch: abandoned after 6h", () => {
   afterEach(() => {
     vi.mocked(isLlmConfigured).mockReturnValue(false);
     vi.mocked(pollBatch).mockReset();
+    vi.mocked(fetchBatchResults).mockReset();
   });
 
-  it("heuristic-processes the pending articles without polling, tallies abandoned_timeout, and deletes the row", async () => {
-    const submittedAt = new Date(Date.now() - 7 * 60 * 60_000).toISOString(); // 7h old
-    const { sql, calls } = makeMockSql((call) => {
-      if (call.query.includes("FROM llm_batches")) return [{ batch_id: "batch_1", submitted_at: submittedAt, article_ids: ["1"] }];
-      if (call.query.includes("FROM articles a") && !call.query.includes("dup_group_id")) return [pendingHead];
-      if (call.query.includes("SELECT id, canonical_name, type, aliases")) return [];
-      if (call.query.includes("INSERT INTO entities")) return [{ id: "5", canonical_name: "Russia" }];
-      if (call.query.includes("SELECT name_norm")) return [];
-      return [];
-    });
+  it("still in_progress: heuristic-processes the pending articles, tallies abandoned_timeout, and deletes the row", async () => {
+    vi.mocked(pollBatch).mockResolvedValue({ status: "in_progress" });
+    const { sql, calls } = makeSql();
 
     const stats = await processNewArticles(sql);
 
-    expect(pollBatch).not.toHaveBeenCalled();
+    expect(pollBatch).toHaveBeenCalledWith("batch_1");
     expect(stats.newEntities).toBe(1); // heuristic dictionary layer still resolves Russia
     expect(stats.llm.used).toBe(false);
     expect(stats.llm.failureReasons).toEqual({ abandoned_timeout: 1 });
+    expect(findCall(calls, "DELETE FROM llm_batches")).toBeDefined();
+  });
+
+  it("poll failure: tallies the poll reason and abandoned_timeout, and heuristic-processes", async () => {
+    vi.mocked(pollBatch).mockResolvedValue({ status: "failed", reason: "poll_http_500" });
+    const { sql } = makeSql();
+
+    const stats = await processNewArticles(sql);
+
+    expect(stats.llm.failureReasons).toEqual({ poll_http_500: 1, abandoned_timeout: 1 });
+    expect(stats.llm.used).toBe(false);
+  });
+
+  it("ended: applies the results instead of abandoning them", async () => {
+    vi.mocked(pollBatch).mockResolvedValue({ status: "ended", resultsUrl: "https://x/results" });
+    vi.mocked(fetchBatchResults).mockResolvedValue({
+      byChunk: new Map([[0, {
+        candidates: new Map([[0, [{ display: "Nano Banana 3", norm: "nano banana 3", typeHint: "product" as const, layer: "llm" as const, prominence: "known" as const }]]]),
+        relations: new Map(),
+        topics: new Map([[0, "AI"]]),
+        titlesEn: new Map(),
+      }]]),
+      chunkFailures: new Map(),
+      inputTokens: 1000,
+      outputTokens: 500,
+    });
+    const { sql, calls } = makeSql();
+
+    const stats = await processNewArticles(sql);
+
+    expect(stats.llm.used).toBe(true);
+    expect(stats.llm.articles).toBe(1);
+    expect(stats.llm.failureReasons).toEqual({});
+    const candidatesUpsertCall = findCall(calls, "INSERT INTO entity_candidates");
+    const payload = JSON.parse(candidatesUpsertCall!.values[0] as string) as { name_norm: string }[];
+    expect(payload.map((p) => p.name_norm)).toContain("nano banana 3");
     expect(findCall(calls, "DELETE FROM llm_batches")).toBeDefined();
   });
 });

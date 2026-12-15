@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCandidateMatcher, foldText, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
 
 const c = (displayName: string) => ({ nameNorm: displayName.toLowerCase(), displayName });
 
@@ -113,5 +113,45 @@ describe("lazy patterns", () => {
     const m = buildCandidateMatcher(names);
     expect(performance.now() - start).toBeLessThan(500);
     expect(m.match("Report on Alpha5 Beta35 Gamma today", new Set())).toHaveLength(1);
+  });
+});
+
+describe("carriesOwnName", () => {
+  it("accepts a shared word or word stem", () => {
+    expect(carriesOwnName("Trump", "Donald Trump")).toBe(true);
+    expect(carriesOwnName("Iranian", "Iran")).toBe(true);
+    expect(carriesOwnName("Ukrainian", "Ukraine")).toBe(true);
+    expect(carriesOwnName("The Fed", "Federal Reserve")).toBe(true);
+    expect(carriesOwnName("Chinese", "China")).toBe(true);
+    expect(carriesOwnName("Turkish", "Turkey")).toBe(true);
+  });
+
+  it("accepts the same letters or initials, with or without 'the'", () => {
+    expect(carriesOwnName("the U.S.", "US")).toBe(true);
+    expect(carriesOwnName("the US", "United States")).toBe(true);
+    expect(carriesOwnName("General Motors", "GM")).toBe(true);
+    expect(carriesOwnName("Alexandria Ocasio-Cortez", "AOC")).toBe(true);
+    expect(carriesOwnName("Federal Bureau of Investigation", "FBI")).toBe(true);
+    expect(carriesOwnName("Department of Justice", "DOJ")).toBe(true);
+  });
+
+  it("rejects nicknames and other things' names", () => {
+    expect(carriesOwnName("The Answer", "Allen Iverson")).toBe(false);
+    expect(carriesOwnName("The Hub", "Boston")).toBe(false);
+    expect(carriesOwnName("Gadi", "Sydney")).toBe(false);
+    expect(carriesOwnName("Universität Harvard", "Kremlin")).toBe(false);
+  });
+
+  it("does not count 'the' or a one-letter name", () => {
+    expect(carriesOwnName("The Greatest", "The Atlantic")).toBe(false);
+    expect(carriesOwnName("Xbox", "X")).toBe(false);
+  });
+});
+
+describe("matchKey", () => {
+  it("keeps a one-word name's capitals and folds a longer name", () => {
+    expect(matchKey(" EAST ")).toBe("EAST");
+    expect(matchKey("Türkiye")).toBe("Turkiye");
+    expect(matchKey("Gaza Strip")).toBe("gaza strip");
   });
 });

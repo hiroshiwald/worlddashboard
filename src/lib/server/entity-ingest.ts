@@ -1,6 +1,7 @@
 import type { Sql, SqlRow } from "./db";
-import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
+import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
+import { sourceActor } from "../source-actor";
 import {
   isLlmConfigured,
   submitBatch,
@@ -24,8 +25,9 @@ const MAX_CANDIDATE_SOURCES = 10;
 const MAX_SAMPLE_TITLES = 3;
 const MAX_CONTEXTS = 3;
 const MAX_CO_ENTITIES = 5;
-// A pending batch younger than this is polled and left pending; older than
-// this, it's abandoned (heuristic-processed instead) — the Batches API's
+// A pending batch is always polled first: an ended batch is applied at any
+// age (results stay available for 29 days). One still unfinished after this
+// long is abandoned (heuristic-processed instead) — the Batches API's
 // documented "most batches finish within an hour, hard max 24h" makes 6h a
 // generous wait before giving up on one tick's worth of articles.
 const PENDING_BATCH_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -388,7 +390,8 @@ function processArticle(
 ): boolean {
   try {
     const sentiment = scoreSentiment(`${article.title} ${article.summary}`);
-    const classifications = candidates.map((c) => classifyCandidate(c, article, sentiment, registry));
+    const withActor = addActorCandidate(candidates, sourceActor(article.sourceName));
+    const classifications = withActor.map((c) => classifyCandidate(c, article, sentiment, registry));
     const resolvedNames = collectResolvedNames(classifications);
 
     for (const result of classifications) {
@@ -658,22 +661,17 @@ async function resolvePendingBatchStage(sql: Sql, tally: (reason: string, sample
     return resolveWithHeuristicFallback(sql, pending);
   }
 
+  const pollResult = await pollBatch(pending.batchId);
+  if (pollResult.status === "ended") return resolveEndedBatch(sql, pending, pollResult.resultsUrl, tally);
+  if (pollResult.status === "failed") tally(pollResult.reason, pollResult.sample);
+
   const ageMs = Date.now() - pending.submittedAt.getTime();
   if (ageMs >= PENDING_BATCH_MAX_AGE_MS) {
     tally("abandoned_timeout");
     return resolveWithHeuristicFallback(sql, pending);
   }
-
-  const pollResult = await pollBatch(pending.batchId);
   const pendingAgeMinutes = Math.floor(ageMs / 60_000);
-  if (pollResult.status === "in_progress") {
-    return { ...emptyPendingOutcome(), excludeIds: pending.articleIds, stillPending: true, batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes } };
-  }
-  if (pollResult.status === "failed") {
-    tally(pollResult.reason, pollResult.sample);
-    return { ...emptyPendingOutcome(), excludeIds: pending.articleIds, stillPending: true, batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes } };
-  }
-  return resolveEndedBatch(sql, pending, pollResult.resultsUrl, tally);
+  return { ...emptyPendingOutcome(), excludeIds: pending.articleIds, stillPending: true, batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes } };
 }
 
 // Step 2: only reached when no batch remains pending. Selects fresh

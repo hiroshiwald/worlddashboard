@@ -2,8 +2,9 @@ import type { Sql, SqlRow } from "./db";
 import { attachEntityRoles, type EntityRole } from "./entity-admin";
 import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
-import { buildCandidateMatcher, foldText, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, isMatchableName, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
+import { sourceActor } from "../source-actor";
 
 export class FeedParamError extends Error {}
 
@@ -239,13 +240,45 @@ export interface TrackedName {
   row: SqlRow;
 }
 
-/** One entry per canonical name and per alias. A bare surname matches only
- * when it is listed as an alias; no surname is derived. */
+/** The canonical name, plus each alias that carries it (carriesOwnName),
+ * kept only when matchable. Text matching has no context, so a nickname
+ * ("The Answer" for Allen Iverson) is left out; ingest still uses every alias. */
+function textNames(row: SqlRow): string[] {
+  const canonical = String(row.canonical_name);
+  const aliases = Array.isArray(row.aliases) ? (row.aliases as string[]) : [];
+  const names = [canonical, ...aliases.filter((alias) => carriesOwnName(alias, canonical))];
+  return names.filter(isMatchableName);
+}
+
+function byEntityId(a: SqlRow, b: SqlRow): number {
+  return Number(a.entity_id) - Number(b.entity_id);
+}
+
+/** Name (matchKey) -> id of the oldest (lowest id) entity that holds it, the
+ * entity ingest's registry gives the name to: "Amazon" is Amazon (247), not
+ * an alias of Amazon River (926); "the US" shows one United States chip,
+ * not one per duplicate record. */
+function nameHolders(ordered: SqlRow[]): Map<string, string> {
+  const holders = new Map<string, string>();
+  for (const row of ordered) {
+    for (const name of textNames(row)) {
+      const key = matchKey(name);
+      if (!holders.has(key)) holders.set(key, String(row.entity_id));
+    }
+  }
+  return holders;
+}
+
+/** Pure. One entry per text name (textNames) an entity holds (nameHolders).
+ * A bare surname matches only when it is listed as an alias; no surname is
+ * derived. */
 export function buildTrackedMatcher(entityRows: SqlRow[]): CandidateMatcher<TrackedName> {
+  const ordered = [...entityRows].sort(byEntityId);
+  const holders = nameHolders(ordered);
   const names: TrackedName[] = [];
-  for (const row of entityRows) {
-    const aliases = Array.isArray(row.aliases) ? (row.aliases as string[]) : [];
-    for (const name of [String(row.canonical_name), ...aliases]) {
+  for (const row of ordered) {
+    for (const name of textNames(row)) {
+      if (holders.get(matchKey(name)) !== String(row.entity_id)) continue;
       names.push({ nameNorm: foldText(name), displayName: name, row });
     }
   }
@@ -260,6 +293,30 @@ export function matchTrackedEntities(row: SqlRow, matcher: CandidateMatcher<Trac
     byId.set(String(found.row.entity_id), found.row);
   }
   return [...byId.values()];
+}
+
+/** Pure. Tracked rows by folded canonical name, then by folded alias where
+ * no canonical name holds it. */
+export function indexTrackedNames(entityRows: SqlRow[]): Map<string, SqlRow> {
+  const byName = new Map<string, SqlRow>();
+  for (const row of entityRows) byName.set(foldText(String(row.canonical_name)), row);
+  for (const row of entityRows) {
+    const aliases = Array.isArray(row.aliases) ? (row.aliases as string[]) : [];
+    for (const alias of aliases) {
+      if (!byName.has(foldText(alias))) byName.set(foldText(alias), row);
+    }
+  }
+  return byName;
+}
+
+/** Pure. The tracked entity named like the row's first-party actor
+ * (source-actor.ts), which the title need not name; none for a news outlet. */
+export function matchActorEntity(row: SqlRow, byName: Map<string, SqlRow>): SqlRow[] {
+  const actor = sourceActor(String(row.source_name));
+  if (actor === null) return [];
+  const found = byName.get(foldText(actor));
+  if (found === undefined) return [];
+  return [found];
 }
 
 /** Groups entity rows by article id, preserving row order. */
@@ -425,17 +482,18 @@ export function mergeArticleRows(articleRows: SqlRow[], allRows: SqlRow[]): SqlR
   return merged;
 }
 
-/** Per article: ingest-linked entities, plus tracked entities named in the
- * text that ingest did not link, merged by group and deduped. Roles are
- * classified once, on the entities shown. */
+/** Per article: ingest-linked entities, plus tracked entities that ingest did
+ * not link (the source's actor, and names in the text), merged by group and
+ * deduped. Roles are classified once, on the entities shown. */
 async function buildArticleEntities(sql: Sql, pageRows: SqlRow[]): Promise<Map<string, FeedEntity[]>> {
   const [linkedRows, trackedRows] = await Promise.all([
     loadArticleEntities(sql, pageRows.map((r) => String(r.id))),
     loadTrackedEntities(sql),
   ]);
   const trackedMatcher = buildTrackedMatcher(trackedRows);
+  const byName = indexTrackedNames(trackedRows);
   const extraRows = pageRows.flatMap((row) =>
-    matchTrackedEntities(row, trackedMatcher).map((entity) => ({ ...entity, article_id: row.id })),
+    [...matchActorEntity(row, byName), ...matchTrackedEntities(row, trackedMatcher)].map((entity) => ({ ...entity, article_id: row.id })),
   );
   const shownRows = mergeArticleRows([...linkedRows, ...extraRows], [...linkedRows, ...trackedRows]);
   const roleById = await loadRoles(sql, shownRows);

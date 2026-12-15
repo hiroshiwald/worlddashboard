@@ -201,7 +201,7 @@ describe("submitBatch: request shape", () => {
     expect(body.requests[0].custom_id).toBe("0");
     expect(body.requests[1].custom_id).toBe("1");
     expect(body.requests[0].params.model).toBe(MODEL);
-    expect(body.requests[0].params.max_tokens).toBe(4000);
+    expect(body.requests[0].params.max_tokens).toBe(16000);
   });
 
   it("system prompt (inside every request's params) enumerates the full ontology and relation vocabulary", async () => {
@@ -565,6 +565,14 @@ describe("fetchBatchResults: per-chunk / whole-fetch failure handling", () => {
     const results = await fetchBatchResults("https://x/results") as { chunkFailures: Map<number, string>; byChunk: Map<number, unknown> };
     expect(results.chunkFailures.get(0)).toBe("malformed");
     expect(results.byChunk.has(0)).toBe(false);
+  });
+
+  it("marks an unparseable chunk that stopped at max_tokens as 'truncated'", async () => {
+    const cut = { type: "succeeded", message: { content: [{ type: "text", text: '[{"index": 0, "entities": [{"name": "Nano Ban' }], usage: { input_tokens: 100, output_tokens: 16000 }, stop_reason: "max_tokens" } };
+    mockFetchOnce(textResponse(200, resultLine("0", cut)));
+    const results = await fetchBatchResults("https://x/results") as { chunkFailures: Map<number, string>; outputTokens: number };
+    expect(results.chunkFailures.get(0)).toBe("truncated");
+    expect(results.outputTokens).toBe(16000);
   });
 
   it("results arrive in ANY order — resolved by custom_id, never position", async () => {

@@ -192,20 +192,36 @@ describe.skipIf(!TEST_DATABASE_URL)("LLM Batches API integration (real Postgres,
     expect(entity).toBeDefined();
   });
 
-  it("an abandoned (6h+) pending batch is heuristic-processed without polling", async () => {
+  it("a 6h+ pending batch that is still in_progress is polled, then heuristic-processed", async () => {
     queueFetch(jsonResponse(200, { id: "batch_1", processing_status: "in_progress" }));
     await persistArticles(sql!, [makeItem({ title: "Russia announces new policy", sourceName: "Source A" })]);
     await processNewArticles(sql!); // submit
 
     await sql!`UPDATE llm_batches SET submitted_at = now() - make_interval(hours => 7)`;
-    const pollMock = vi.fn(() => {
-      throw new Error("poll must not be called for an abandoned batch");
-    });
-    vi.stubGlobal("fetch", pollMock);
+    const pollMock = queueFetch(jsonResponse(200, { id: "batch_1", processing_status: "in_progress" }));
 
     const stats = await processNewArticles(sql!);
+    expect(pollMock).toHaveBeenCalledTimes(1);
     expect(stats.llm.failureReasons).toEqual({ abandoned_timeout: 1 });
     expect(stats.articlesProcessed).toBe(1);
+    expect(await sql!`SELECT 1 FROM llm_batches`).toHaveLength(0);
+  });
+
+  it("a 6h+ pending batch that has ended is applied, not abandoned", async () => {
+    queueFetch(jsonResponse(200, { id: "batch_1", processing_status: "in_progress" }));
+    await persistArticles(sql!, [makeItem({ title: "Nano Banana 3 brings precise creative control to your images", sourceName: "Source A" })]);
+    await processNewArticles(sql!); // submit
+
+    await sql!`UPDATE llm_batches SET submitted_at = now() - make_interval(hours => 7)`;
+    queueFetch(
+      jsonResponse(200, { id: "batch_1", processing_status: "ended", results_url: "https://x/results-1" }),
+      textResponse(200, resultLine("0", succeededResult([{ index: 0, entities: [{ name: "Nano Banana 3", type: "product", prominence: "known" }] }]))),
+    );
+
+    const stats = await processNewArticles(sql!);
+    expect(stats.llm.failureReasons).toEqual({});
+    expect(stats.llm.articles).toBe(1);
+    expect(await sql!`SELECT name_norm FROM entity_candidates`).toEqual([{ name_norm: "nano banana 3" }]);
     expect(await sql!`SELECT 1 FROM llm_batches`).toHaveLength(0);
   });
 

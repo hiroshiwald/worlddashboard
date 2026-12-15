@@ -15,6 +15,8 @@ import {
   mergeArticleRows,
   buildTrackedMatcher,
   matchTrackedEntities,
+  matchActorEntity,
+  indexTrackedNames,
   FeedParamError,
   type FeedParams,
 } from "../feed";
@@ -235,6 +237,60 @@ describe("tracked entity matching", () => {
   it("matches in the summary", () => {
     expect(ids("Ethics concerns", [entityRow("1", "Merkley")], { summary: "Sen. Merkley said" })).toEqual(["1"]);
   });
+
+  it("matches no name from a first-party source's own name", () => {
+    const google = [entityRow("8", "Google"), entityRow("9", "Google Search", ["Google"])];
+    expect(ids("AlphaFold Kinome: Mapping the internal wiring of the cell", google, { source_name: "Google DeepMind Blog" })).toEqual([]);
+  });
+
+  it("does not match a nickname alias that lacks the entity's own name", () => {
+    expect(ids("Can Your Agent's Memory Find the Answer? Introducing recall-eval", [entityRow("1", "Allen Iverson", ["The Answer"])])).toEqual([]);
+    expect(ids("Post-quantum SSH on the Hub", [entityRow("2", "Boston", ["The Hub", "Boston, MA"])])).toEqual([]);
+  });
+
+  it("keeps an alias that carries the entity's own name", () => {
+    expect(ids("Iranian oil exports rise", [entityRow("1", "Iran", ["Iranian"])])).toEqual(["1"]);
+    expect(ids("Can the US reassure Japan?", [entityRow("2", "United States", ["the US"])])).toEqual(["2"]);
+  });
+
+  it("gives a name to the entity that holds it as its own name", () => {
+    const rows = [entityRow("1", "Amazon"), entityRow("2", "Amazon River", ["Amazon"])];
+    expect(ids("Petabyte-scale streaming copy from Amazon S3", rows)).toEqual(["1"]);
+  });
+
+  it("gives a name two entities hold to the oldest one, as ingest does", () => {
+    const rows = [entityRow("707", "Russian Federation"), entityRow("1", "Russia", ["Russian Federation"])];
+    expect(ids("Russian Federation signs deal", rows)).toEqual(["1"]);
+    expect(ids("Russia signs deal", rows)).toEqual(["1"]);
+  });
+
+  it("does not let an alias that cannot match claim a name", () => {
+    const rows = [entityRow("192", "Oil", ["crude oil"]), entityRow("485", "Crude Oil")];
+    expect(ids("Crude Oil prices rise", rows)).toEqual(["485"]);
+  });
+});
+
+describe("first-party actor matching", () => {
+  const entityRow = (id: string, name: string, aliases: string[] = []) => ({
+    entity_id: id, canonical_name: name, type: "company", status: "tracked", aliases, fame: "famous", entity_first_seen_at: ISO,
+  });
+  const actorIds = (sourceName: string, rows: SqlRow[]) =>
+    matchActorEntity({ title: "Can Your Agent's Memory Find the Answer? Introducing recall-eval", summary: null, source_name: sourceName }, indexTrackedNames(rows))
+      .map((r) => r.entity_id);
+
+  it("adds the tracked entity named like the actor, though the title does not name it", () => {
+    expect(actorIds("Hugging Face Blog", [entityRow("7", "Hugging Face"), entityRow("8", "Hugging")])).toEqual(["7"]);
+  });
+
+  it("adds none for a news outlet or when no tracked entity holds the actor's name", () => {
+    expect(actorIds("MIT Technology Review AI", [entityRow("7", "Hugging Face")])).toEqual([]);
+    expect(actorIds("Google DeepMind Blog", [entityRow("8", "Google"), entityRow("9", "Google Search", ["Google"])])).toEqual([]);
+  });
+
+  it("finds the actor by alias, and prefers a canonical name over another entity's alias", () => {
+    expect(actorIds("Google DeepMind Blog", [entityRow("5", "DeepMind", ["Google DeepMind"])])).toEqual(["5"]);
+    expect(actorIds("OpenAI News", [entityRow("1", "Sam Altman", ["OpenAI"]), entityRow("2", "OpenAI")])).toEqual(["2"]);
+  });
 });
 
 describe("candidate sample_titles links", () => {
@@ -364,6 +420,19 @@ describe("loadFeed scope", () => {
     const world = await articleQuery({ limit: 5, ...page, scope: "world" });
     expect(world.values).toContain(false);
     expect(world.values).not.toContain(true);
+  });
+
+  it("shows a first-party source's actor on a row whose title does not name it", async () => {
+    const hfRow = { ...row, title: "Can Your Agent's Memory Find the Answer? Introducing recall-eval", source_name: "Hugging Face Blog" };
+    const hf = { entity_id: "696", canonical_name: "Hugging Face", type: "company", status: "tracked", followed: false, aliases: [], not_aliases: [], fame: "famous", wiki_title: "Hugging Face", entity_first_seen_at: ISO };
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const text = strings.join("");
+      if (/FROM articles WHERE/.test(text)) return [hfRow];
+      if (/FROM entities tn WHERE tn.status = 'tracked'/.test(text)) return [hf];
+      return [];
+    });
+    const result = await loadFeed(sql, { limit: 5, before: null, after: null, q: null, scope: "world" });
+    expect(result.items[0].entities.map((e) => [e.name, e.status])).toEqual([["Hugging Face", "candidate"]]);
   });
 
   it("keeps the probe row and cursor logic in AI scope", async () => {
