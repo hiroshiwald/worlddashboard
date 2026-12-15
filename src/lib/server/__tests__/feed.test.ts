@@ -258,12 +258,15 @@ describe("tracked entity matching", () => {
     expect(ids("Petabyte-scale streaming copy from Amazon S3", rows)).toEqual(["1"]);
   });
 
-  it("shares a name between duplicates on the same Wikipedia page", () => {
-    const rows = [
-      { ...entityRow("1", "Russia", ["Russian Federation"]), wiki_title: "Russia" },
-      { ...entityRow("2", "Russian Federation"), wiki_title: "Russia" },
-    ];
-    expect(ids("Russian Federation signs deal", rows)).toEqual(["1", "2"]);
+  it("gives a name two entities hold to the oldest one, as ingest does", () => {
+    const rows = [entityRow("707", "Russian Federation"), entityRow("1", "Russia", ["Russian Federation"])];
+    expect(ids("Russian Federation signs deal", rows)).toEqual(["1"]);
+    expect(ids("Russia signs deal", rows)).toEqual(["1"]);
+  });
+
+  it("does not let an alias that cannot match claim a name", () => {
+    const rows = [entityRow("192", "Oil", ["crude oil"]), entityRow("485", "Crude Oil")];
+    expect(ids("Crude Oil prices rise", rows)).toEqual(["485"]);
   });
 });
 

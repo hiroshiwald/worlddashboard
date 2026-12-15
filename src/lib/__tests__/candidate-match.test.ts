@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCandidateMatcher, carriesOwnName, foldText, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
 
 const c = (displayName: string) => ({ nameNorm: displayName.toLowerCase(), displayName });
 
@@ -132,6 +132,7 @@ describe("carriesOwnName", () => {
     expect(carriesOwnName("General Motors", "GM")).toBe(true);
     expect(carriesOwnName("Alexandria Ocasio-Cortez", "AOC")).toBe(true);
     expect(carriesOwnName("Federal Bureau of Investigation", "FBI")).toBe(true);
+    expect(carriesOwnName("Department of Justice", "DOJ")).toBe(true);
   });
 
   it("rejects nicknames and other things' names", () => {
@@ -144,5 +145,13 @@ describe("carriesOwnName", () => {
   it("does not count 'the' or a one-letter name", () => {
     expect(carriesOwnName("The Greatest", "The Atlantic")).toBe(false);
     expect(carriesOwnName("Xbox", "X")).toBe(false);
+  });
+});
+
+describe("matchKey", () => {
+  it("keeps a one-word name's capitals and folds a longer name", () => {
+    expect(matchKey(" EAST ")).toBe("EAST");
+    expect(matchKey("Türkiye")).toBe("Turkiye");
+    expect(matchKey("Gaza Strip")).toBe("gaza strip");
   });
 });

@@ -61,7 +61,7 @@ export function publisherSuffix(title: string): string | null {
 // letters and "the" do not count.
 const STEM_LENGTH = 4;
 const MIN_STEM_WORD = 3;
-// Initials skip these: "Federal Bureau of Investigation" is FBI.
+// Initials may skip these: "Federal Bureau of Investigation" is FBI.
 const INITIALS_SKIP = new Set(["the", "of", "and", "for"]);
 
 function withoutArticle(name: string): string {
@@ -84,12 +84,16 @@ function letters(name: string): string {
   return withoutArticle(name).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-function initials(name: string): string {
-  return withoutArticle(name)
+/** First letters of the words, with and without "the", "of", "and", "for":
+ * "Federal Bureau of Investigation" gives fboi and fbi, "Department of
+ * Justice" gives doj and dj. */
+function initialsForms(name: string): string[] {
+  const words = withoutArticle(name)
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "" && !INITIALS_SKIP.has(word))
-    .map((word) => word[0])
-    .join("");
+    .filter((word) => word !== "");
+  const all = words.map((word) => word[0]).join("");
+  const kept = words.filter((word) => !INITIALS_SKIP.has(word)).map((word) => word[0]).join("");
+  return [all, kept];
 }
 
 /** True when an alias carries the canonical name itself: a shared word stem
@@ -103,7 +107,16 @@ export function carriesOwnName(alias: string, canonical: string): boolean {
   const canonicalLetters = letters(canonical);
   if (aliasLetters.length < 2 || canonicalLetters.length < 2) return false;
   if (aliasLetters === canonicalLetters) return true;
-  return aliasLetters === initials(canonical) || canonicalLetters === initials(alias);
+  if (initialsForms(canonical).includes(aliasLetters)) return true;
+  return initialsForms(alias).includes(canonicalLetters);
+}
+
+/** The form a name is compared in: one-word names keep their capitals
+ * ("EAST" must not match "Middle East"), longer names ignore case. */
+export function matchKey(name: string): string {
+  const trimmed = name.trim();
+  if (isSingleWord(trimmed)) return stripAccents(trimmed);
+  return foldText(trimmed);
 }
 
 /** Drops a match whose name sits inside a longer matched or excluded name
@@ -122,15 +135,13 @@ export interface CandidateMatcher<T extends CandidateName> {
 /** Builds each name's pattern on first use (compiling ~20k up front is slow),
  * then reuses it, so a page of articles shares them. Names that fail isMatchableName are dropped. */
 export function buildCandidateMatcher<T extends CandidateName>(candidates: T[]): CandidateMatcher<T> {
-  // One-word names match with their own capitals ("EAST" must not match
-  // "Middle East"); longer names ignore case.
   const compiled: { candidate: T; folded: string; exact: boolean; source: string; pattern: RegExp | null }[] = [];
   for (const candidate of candidates) {
     const name = candidate.displayName.trim();
     const folded = foldText(name);
     const exact = isSingleWord(name);
     if (isMatchableName(name)) {
-      compiled.push({ candidate, folded, exact, source: exact ? stripAccents(name) : folded, pattern: null });
+      compiled.push({ candidate, folded, exact, source: matchKey(name), pattern: null });
     }
   }
   return {
