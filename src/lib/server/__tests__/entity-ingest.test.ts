@@ -1238,11 +1238,31 @@ describe("buildRegistryIndex", () => {
     expect(index.get("alexandria ocasio")?.id).toBe(1);
   });
 
-  it("without a merge, the lower id keeps the name", () => {
+  it("gives a name to the entity called by it, over a lower-id entity's alias", () => {
     const index = buildRegistryIndex([
-      { id: "1", canonical_name: "Alexandria Ocasio", type: "person", aliases: ["AOC"], merged_into: null },
-      { id: "3", canonical_name: "AOC", type: "person", aliases: [], merged_into: null },
+      { id: "18", canonical_name: "France", type: "country", aliases: ["Paris", "Hexagone"], merged_into: null },
+      { id: "318", canonical_name: "Paris", type: "city", aliases: [], merged_into: null },
     ]);
-    expect(index.get("aoc")?.id).toBe(1);
+    expect(index.get("paris")?.id).toBe(318);
+    expect(index.get("hexagone")?.id).toBe(18);
+  });
+
+  it("lets a merged entity's name, not its aliases, outrank other entities", () => {
+    const index = buildRegistryIndex([
+      { id: "10", canonical_name: "Australia", type: "country", aliases: ["Commonwealth of Australia"], merged_into: null },
+      { id: "987", canonical_name: "Dow", type: "financial_asset", aliases: ["Australia", "Commonwealth of Australia", "Down Under"], merged_into: "1370" },
+      { id: "1370", canonical_name: "Dow Jones Industrial Average", type: "financial_asset", aliases: [], merged_into: null },
+    ]);
+    expect(index.get("dow")?.id).toBe(1370);
+    expect(index.get("australia")?.id).toBe(10);
+    expect(index.get("commonwealth of australia")?.id).toBe(10);
+    expect(index.get("down under")?.id).toBe(1370);
+  });
+
+  it("skips a merged entity whose main is missing", () => {
+    const index = buildRegistryIndex([
+      { id: "3", canonical_name: "AOC", type: "person", aliases: [], merged_into: "2" },
+    ]);
+    expect(index.has("aoc")).toBe(false);
   });
 });

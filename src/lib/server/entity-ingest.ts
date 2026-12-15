@@ -193,29 +193,31 @@ function isMerged(row: SqlRow): boolean {
   return row.merged_into !== null && row.merged_into !== undefined;
 }
 
-// Indexes the row's own names, mapped to `record`.
-function indexNames(index: Map<string, EntityRecord>, row: SqlRow, record: EntityRecord): void {
-  // An all-lowercase alias is a generic word form from Wikidata ("cola" on
-  // Coca-Cola), not a name. Keyed in lowercase, it made every "COLA"
-  // (cost-of-living adjustment) resolve to Coca-Cola.
-  const aliases = toStringArray(row.aliases).filter(isNameLikeAlias);
-  for (const name of [String(row.canonical_name), ...aliases]) {
-    const key = normalizeName(name);
-    if (key && !index.has(key)) index.set(key, record);
-  }
+function indexName(index: Map<string, EntityRecord>, name: string, record: EntityRecord | undefined): void {
+  const key = normalizeName(name);
+  if (record && key && !index.has(key)) index.set(key, record);
 }
 
-// The owner's Combine outranks every alias: a merged entity's names are
-// indexed first, mapped to its main entity.
+// The entity a row's names count for: its main entity once merged.
+function ownerOf(row: SqlRow, byId: Map<number, EntityRecord>): EntityRecord | undefined {
+  if (isMerged(row)) return byId.get(Number(row.merged_into));
+  return byId.get(Number(row.id));
+}
+
+// Each name goes to the first claim: the owner's Combine (a merged entity's
+// own name counts for its main), then each entity's own name, then aliases in
+// id order. Aliases come from Wikidata and are often wrong, so an alias never
+// takes a name another entity has: "Paris" is Paris, not an alias of France;
+// a merged "Dow" listing "Australia" does not take Australia. An
+// all-lowercase alias is a generic word form ("cola" on Coca-Cola), not a
+// name: keyed in lowercase, it made every "COLA" resolve to Coca-Cola.
 export function buildRegistryIndex(rows: SqlRow[]): Map<string, EntityRecord> {
   const index = new Map<string, EntityRecord>();
   const byId = new Map(rows.map((row) => [Number(row.id), toEntityRecord(row)]));
-  for (const row of rows.filter(isMerged)) {
-    const main = byId.get(Number(row.merged_into));
-    if (main) indexNames(index, row, main);
-  }
+  for (const row of rows.filter(isMerged)) indexName(index, String(row.canonical_name), ownerOf(row, byId));
+  for (const row of rows.filter((r) => !isMerged(r))) indexName(index, String(row.canonical_name), ownerOf(row, byId));
   for (const row of rows) {
-    if (!isMerged(row)) indexNames(index, row, byId.get(Number(row.id))!);
+    for (const alias of toStringArray(row.aliases).filter(isNameLikeAlias)) indexName(index, alias, ownerOf(row, byId));
   }
   return index;
 }
