@@ -107,42 +107,101 @@ describe("useNewsfeed", () => {
     expect(result.current.pendingCount).toBe(0);
   });
 
-  it("refreshes rows on screen and held one poll after a run adds articles", async () => {
+  const L0 = "2026-11-16T11:00:00.000Z";
+  const L1 = "2026-11-16T12:00:00.000Z";
+  const tick = () => act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  const plainPage = (u: unknown) => String(u) === "/api/feed?limit=100";
+
+  it("refreshes rows on screen once after mount, then only after a run adds articles", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let polls = 0;
     let pageCalls = 0;
     const fetchFn = stubFetch((url) => {
       if (url.includes("after=")) {
         polls += 1;
-        const items = polls === 1 ? [item("2", { candidates: [] })] : [];
-        return { body: { items, nextCursor: null, lastIngestAt: "2026-11-16T12:00:00.000Z" } };
+        const items = polls === 2 ? [item("2", { candidates: [] })] : [];
+        return { body: { items, nextCursor: null, lastIngestAt: polls >= 2 ? L1 : L0 } };
       }
       if (url.startsWith("/api/feed")) {
         pageCalls += 1;
-        const named = pageCalls > 1;
+        const named = pageCalls >= 3;
         const rows = named ? [item("2"), item("1")] : [item("1", { candidates: [] })];
-        return { body: { items: rows, nextCursor: null, lastIngestAt: "2026-11-16T11:00:00.000Z" } };
+        return { body: { items: rows, nextCursor: null, lastIngestAt: L0 } };
       }
       return { body: { entities: [] } };
     });
     const { result } = renderHook(() => useNewsfeed(), { wrapper });
     await waitFor(() => expect(result.current.items).toHaveLength(1));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
+    await tick();
+    expect(fetchFn.mock.calls.filter(([u]) => plainPage(u))).toHaveLength(1);
+    await tick();
     await waitFor(() => expect(result.current.pendingCount).toBe(1));
-    expect(pageCalls).toBe(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
+    expect(result.current.items[0].candidates).toHaveLength(0);
+    await tick();
     await waitFor(() => expect(result.current.items[0].candidates).toHaveLength(1));
     act(() => result.current.showPending());
     expect(result.current.items.map((a) => [a.id, a.candidates.length])).toEqual([["2", 1], ["1", 1]]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
+    await tick();
+    expect(fetchFn.mock.calls.filter(([u]) => plainPage(u))).toHaveLength(2);
+  });
+
+  it("keeps polling for new rows while the row refresh fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetchFn = stubFetch((url) => {
+      if (url.includes("after=")) return { body: { items: [item("2")], nextCursor: null, lastIngestAt: L0 } };
+      if (plainPage(url)) return { status: 500, body: {} };
+      if (url.startsWith("/api/feed")) return { body: { items: [item("1")], nextCursor: null, lastIngestAt: L0 } };
+      return { body: { entities: [] } };
     });
-    expect(pageCalls).toBe(2);
-    expect(fetchFn.mock.calls.filter(([u]) => String(u) === "/api/feed?limit=100")).toHaveLength(1);
+    const { result } = renderHook(() => useNewsfeed(), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await tick();
+    await tick();
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    expect(fetchFn.mock.calls.filter(([u]) => String(u).includes("after="))).toHaveLength(2);
+    expect(fetchFn.mock.calls.filter(([u]) => plainPage(u))).toHaveLength(2);
+    expect(result.current.pollError).toBe(false);
+    warn.mockRestore();
+  });
+
+  it("drops a refreshed copy fetched before a Track finished, then fetches again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release: () => void = () => undefined;
+    let refreshes = 0;
+    const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+    const fetchFn = vi.fn((url: string) => {
+      if (plainPage(url)) {
+        refreshes += 1;
+        const body = { items: [item("1")], nextCursor: null, lastIngestAt: L0 };
+        if (refreshes > 1) return Promise.resolve(reply({ ...body, items: [item("1", { candidates: [], entities: [{ id: "7", name: "Cyan", type: "company", status: "tracked", role: "satellite", firstSeenAt: L0 }] })] }));
+        return new Promise((resolve) => {
+          release = () => resolve(reply(body));
+        });
+      }
+      if (url.includes("after=")) return Promise.resolve(reply({ items: [], nextCursor: null, lastIngestAt: L0 }));
+      if (url.startsWith("/api/feed")) return Promise.resolve(reply({ items: [item("1")], nextCursor: null, lastIngestAt: L0 }));
+      if (url.startsWith("/api/candidates")) return Promise.resolve(reply({ id: 7 }));
+      return Promise.resolve(reply({ entities: [] }));
+    });
+    vi.stubGlobal("fetch", fetchFn);
+    const { result } = renderHook(() => useNewsfeed(), { wrapper });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await tick();
+    await act(async () => {
+      await result.current.trackCandidate(candidate);
+    });
+    expect(result.current.items[0].candidates).toHaveLength(0);
+    await act(async () => {
+      release();
+    });
+    expect(result.current.items[0].candidates).toHaveLength(0);
+    expect(result.current.items[0].entities.map((e) => e.status)).toEqual(["tracked"]);
+    await tick();
+    await waitFor(() => expect(refreshes).toBe(2));
+    expect(result.current.items[0].entities.map((e) => e.name)).toEqual(["Cyan"]);
   });
 
   it("AI scope sends scope=ai on the page, the growth call, the poll and the next page", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type MutableRefObject } from "react";
 import {
   parseFeedResponse,
   cursorOf,
@@ -229,19 +229,30 @@ function usePages(q: string | null, scope: Scope): Pages {
 
 type SetArticles = React.Dispatch<React.SetStateAction<FeedArticle[]>>;
 
-/** A run stores its articles first and the names found in earlier articles
- * after, within its 60 s limit. So once a poll sees a new lastIngestAt, the
- * next poll refetches the newest rows and swaps in their fresh copies, shown
- * and held, so rows already on screen get their new names. */
-function useRowRefresh(setItems: SetArticles, setPending: SetArticles, scope: Scope) {
-  const due = useRef(false);
+/** A run stores its articles first and applies names after, within its 60 s
+ * limit. So once a poll sees a new lastIngestAt, the next poll refetches the
+ * newest rows and swaps in their fresh copies, shown and held, so rows on
+ * screen get their new names. The first poll after mount refreshes too: the
+ * mount's load can read articles before their names. A run that adds no
+ * article sets no refresh; the next run that does catches up. */
+function useRowRefresh(setItems: SetArticles, setPending: SetArticles, scope: Scope, actionCount: MutableRefObject<number>) {
+  const due = useRef(true);
   const refreshIfDue = useCallback(async () => {
     if (!due.current) return;
-    const page = parseFeedResponse(await getJson(feedUrl({ limit: String(POLL_LIMIT) }, null, scope)));
-    setItems((prev) => replaceShown(prev, page.items));
-    setPending((prev) => replaceShown(prev, page.items));
-    due.current = false;
-  }, [setItems, setPending, scope]);
+    const actionsBefore = actionCount.current;
+    try {
+      const page = parseFeedResponse(await getJson(feedUrl({ limit: String(POLL_LIMIT) }, null, scope)));
+      // A Track or Ignore finished during the request, so this copy can be
+      // older than it. Keep `due`: the next poll fetches again.
+      if (actionCount.current !== actionsBefore) return;
+      setItems((prev) => replaceShown(prev, page.items));
+      setPending((prev) => replaceShown(prev, page.items));
+      due.current = false;
+    } catch (err) {
+      // `due` stays set, so the next poll retries; new rows still poll.
+      console.warn("newsfeed: row refresh failed", err);
+    }
+  }, [setItems, setPending, scope, actionCount]);
   const markDue = useCallback(() => {
     due.current = true;
   }, []);
@@ -250,14 +261,14 @@ function useRowRefresh(setItems: SetArticles, setPending: SetArticles, scope: Sc
 
 /** Polls ?after=<newest> every 60 s while visible and not paused. Held
  * articles wait in `pending` until showPending; the list never moves on its own. */
-function usePolling(pages: Pages, searching: boolean, scope: Scope) {
+function usePolling(pages: Pages, searching: boolean, scope: Scope, actionCount: MutableRefObject<number>) {
   const [pending, setPending] = useState<FeedArticle[]>([]);
   const [paused, setPaused] = useState(false);
   const [pollError, setPollError] = useState(false);
   const latest = useRef({ pending, items: pages.items, lastIngestAt: pages.lastIngestAt });
   latest.current = { pending, items: pages.items, lastIngestAt: pages.lastIngestAt };
   const { setLastIngestAt } = pages;
-  const { refreshIfDue, markDue } = useRowRefresh(pages.setItems, setPending, scope);
+  const { refreshIfDue, markDue } = useRowRefresh(pages.setItems, setPending, scope, actionCount);
 
   const pollOnce = useCallback(async () => {
     const newest = latest.current.pending[0] ?? latest.current.items[0];
@@ -291,8 +302,9 @@ function usePolling(pages: Pages, searching: boolean, scope: Scope) {
   return { pendingCount: pending.length, paused, setPaused, pollError, showPending, pollOnce };
 }
 
-/** Track / stop / dismiss actions. One request at a time per key; failures surface in `actionError`. */
-function useActions(pages: Pages, reloadGrowth: () => Promise<void>) {
+/** Track / stop / dismiss actions. One request at a time per key; failures
+ * surface in `actionError`. Each success adds one to `actionCount`. */
+function useActions(pages: Pages, reloadGrowth: () => Promise<void>, actionCount: MutableRefObject<number>) {
   const [busy, setBusy] = useState<string[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const { setItems } = pages;
@@ -302,13 +314,14 @@ function useActions(pages: Pages, reloadGrowth: () => Promise<void>) {
     setActionError(null);
     try {
       await work();
+      actionCount.current += 1;
       await reloadGrowth();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Action failed");
     } finally {
       setBusy((prev) => prev.filter((k) => k !== key));
     }
-  }, [reloadGrowth]);
+  }, [reloadGrowth, actionCount]);
 
   const setEntityStatus = useCallback(
     (entity: FeedEntity, status: "tracked" | "dismissed") =>
@@ -346,8 +359,9 @@ export function useNewsfeed(searchText = "", scope: Scope = "world") {
   const { typed, q } = useDebouncedQuery(searchText);
   const pages = usePages(q, scope);
   const { growth, growthUnavailable, reloadGrowth } = useGrowth(scope);
-  const polling = usePolling(pages, q !== null, scope);
-  const actions = useActions(pages, reloadGrowth);
+  const actionCount = useRef(0);
+  const polling = usePolling(pages, q !== null, scope, actionCount);
+  const actions = useActions(pages, reloadGrowth, actionCount);
   return {
     items: pages.items,
     loading: pages.loading,
