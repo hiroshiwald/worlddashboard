@@ -18,6 +18,10 @@ jobs:
             echo "Activity is paused by the operator; nothing collected."
             exit 0
           fi
+          if [ "$(echo "$body" | jq -r '.reason // ""')" = "locked" ]; then
+            echo "Another run started in the last 10 minutes; skipped."
+            exit 0
+          fi
           feeds_succeeded=$(echo "$body" | jq -r '.feedsSucceeded // 0')
           if [ "$feeds_succeeded" -eq 0 ]; then
             echo "::error::ingest collected nothing (feedsSucceeded=0)"

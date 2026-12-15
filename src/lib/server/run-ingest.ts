@@ -130,8 +130,16 @@ export interface IngestResult {
 // distinguish a feed-fetch outage from an entity-step bug. Callers (both
 // /api/ingest and /api/tick) turn this into a NextResponse themselves, so
 // this stays a plain data result rather than importing next/server.
+/** Processor time this process used since `start`, in ms. A run has its
+ * instance to itself, so this is the Active CPU that Vercel counts. */
+function cpuMsSince(start: NodeJS.CpuUsage): number {
+  const used = process.cpuUsage(start);
+  return Math.round((used.user + used.system) / 1000);
+}
+
 export async function runIngest(): Promise<IngestResult> {
   const start = Date.now();
+  const cpuStart = process.cpuUsage();
   const counts: Record<string, unknown> = {};
 
   try {
@@ -176,7 +184,7 @@ export async function runIngest(): Promise<IngestResult> {
     counts.candidateFame = await runCandidateFameStage(sql, fameSweep, fameDeadline);
     counts.warmup = await runStage("compute-warmup", () => getIngestWarmupState(sql));
 
-    return { status: 200, body: { ...counts, tookMs: Date.now() - start } };
+    return { status: 200, body: { ...counts, tookMs: Date.now() - start, cpuMs: cpuMsSince(cpuStart) } };
   } catch (err) {
     const stage = err instanceof IngestStageError ? err.stage : "unknown";
     const cause = err instanceof IngestStageError ? err.cause : err;

@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSql } from "@/lib/server/db";
 import { runIngest } from "@/lib/server/run-ingest";
 import { checkJobAccess } from "@/lib/server/job-auth";
+import { tryAcquireLock } from "@/lib/server/tick";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+// Takes the same lock as /api/tick. Two runs at once would send the same
+// articles to the language model twice and add their name counts twice.
 async function handleIngest(): Promise<NextResponse> {
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json({ error: "DATABASE_URL is not configured" }, { status: 503 });
+  }
+  const wonLock = await tryAcquireLock(getSql());
+  if (!wonLock) return NextResponse.json({ triggered: false, reason: "locked" });
   const result = await runIngest();
   return NextResponse.json(result.body, { status: result.status });
 }
