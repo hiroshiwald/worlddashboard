@@ -1259,6 +1259,15 @@ describe("buildRegistryIndex", () => {
     expect(index.get("down under")?.id).toBe(1370);
   });
 
+  it("lets a merged entity's name outrank another entity's name of the same key", () => {
+    const index = buildRegistryIndex([
+      { id: "5", canonical_name: "European", type: "region", aliases: [], merged_into: null },
+      { id: "194", canonical_name: "Europe", type: "region", aliases: [], merged_into: "5" },
+      { id: "900", canonical_name: "EUROPE", type: "organization", aliases: [], merged_into: null },
+    ]);
+    expect(index.get("europe")?.id).toBe(5);
+  });
+
   it("skips a merged entity whose main is missing", () => {
     const index = buildRegistryIndex([
       { id: "3", canonical_name: "AOC", type: "person", aliases: [], merged_into: "2" },
