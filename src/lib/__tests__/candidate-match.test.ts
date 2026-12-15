@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
+import { buildCandidateMatcher, carriesOwnName, foldText, matchKey, isCleanName, isMatchableName, publisherSuffix, stripPublisherSuffix } from "../candidate-match";
 
 const c = (displayName: string) => ({ nameNorm: displayName.toLowerCase(), displayName });
 
@@ -24,6 +24,11 @@ describe("buildCandidateMatcher", () => {
     expect(m.match("Report in Hurriyet Daily News today", new Set(["hurriyet daily news"]))).toEqual([]);
   });
 
+  it("keeps a name whose letters sit inside a longer word", () => {
+    const m = buildCandidateMatcher([c("Oman"), c("Romania")]);
+    expect(m.match("Oman and Romania sign a deal", new Set()).map((x) => x.displayName)).toEqual(["Oman", "Romania"]);
+  });
+
   it("matches multi-word names and skips excluded names", () => {
     expect(matcher.match("Ships wait at Port Said", new Set()).map((x) => x.displayName)).toEqual(["Port Said"]);
     expect(matcher.match("Ships wait at Port Said", new Set(["port said"]))).toEqual([]);
@@ -39,6 +44,17 @@ describe("buildCandidateMatcher", () => {
 describe("foldText", () => {
   it("removes accents and lowercases", () => {
     expect(foldText("Ñandú Élan")).toBe("nandu elan");
+  });
+});
+
+describe("isCleanName", () => {
+  it("keeps short names and rejects junk", () => {
+    expect(isCleanName("K3")).toBe(true);
+    expect(isCleanName("AfD")).toBe(true);
+    expect(isMatchableName("AfD")).toBe(false);
+    expect(isCleanName("administration")).toBe(false);
+    expect(isCleanName("- BBC")).toBe(false);
+    expect(isCleanName("OutKick&nbsp;Fox News")).toBe(false);
   });
 });
 

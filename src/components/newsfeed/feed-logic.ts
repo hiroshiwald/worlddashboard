@@ -183,3 +183,9 @@ export function mergeNewer(items: FeedArticle[], newer: FeedArticle[]): FeedArti
   const seen = new Set(items.map((a) => a.id));
   return [...newer.filter((a) => !seen.has(a.id)), ...items];
 }
+
+/** Pure: replaces each article that `fresh` also holds by its fresh copy, in place. */
+export function replaceShown(items: FeedArticle[], fresh: FeedArticle[]): FeedArticle[] {
+  const byId = new Map(fresh.map((a) => [a.id, a]));
+  return items.map((a) => byId.get(a.id) ?? a);
+}

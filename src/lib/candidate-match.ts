@@ -1,6 +1,6 @@
-// Read-time link between untracked names (entity_candidates, which has no
-// article link) and article text. A name matches only when it appears in the
-// title or summary as a whole word, so the claim is visible in the text itself.
+// Read-time link between tracked entity names and article text. A name
+// matches only when it appears in the title or summary as a whole word, so
+// the claim is visible in the text itself.
 
 export interface CandidateName {
   nameNorm: string;
@@ -33,13 +33,20 @@ function isSingleWord(name: string): boolean {
 }
 
 /** Rejects names that are junk in the candidate table: no capital letter
- * ("administration"), led by punctuation ("- BBC"), one short word ("The",
- * "DIE"), or HTML codes left in ("OutKick&nbsp;Fox News"). */
-export function isMatchableName(name: string): boolean {
+ * ("administration"), led by punctuation ("- BBC"), or HTML codes left in
+ * ("OutKick&nbsp;Fox News"). */
+export function isCleanName(name: string): boolean {
   const trimmed = name.trim();
   if (!/^[\p{L}\p{N}]/u.test(trimmed)) return false;
   if (!/\p{Lu}/u.test(trimmed)) return false;
-  if (/&[a-z#0-9]+;/i.test(trimmed)) return false;
+  return !/&[a-z#0-9]+;/i.test(trimmed);
+}
+
+/** isCleanName, and long enough to find in free text without false hits:
+ * one short word ("The", "DIE") is dropped. */
+export function isMatchableName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!isCleanName(trimmed)) return false;
   const singleWord = !/\s/u.test(trimmed);
   const minLength = singleWord ? MIN_SINGLE_WORD_LENGTH : MIN_NAME_LENGTH;
   return foldText(trimmed).length >= minLength;
@@ -119,12 +126,18 @@ export function matchKey(name: string): string {
   return foldText(trimmed);
 }
 
-/** Drops a match whose name sits inside a longer matched or excluded name
- * ("Daily News" inside "Hurriyet Daily News"). */
-function keepLongest<T>(found: { candidate: T; folded: string }[], exclude: Set<string>): T[] {
+/** Drops a match whose name sits, as whole words, inside a longer matched or
+ * excluded name ("Daily News" inside "Hurriyet Daily News"). Letters inside a
+ * word do not count: "IRA" stays next to "Iran". */
+export function keepLongest<T>(found: { candidate: T; folded: string }[], exclude: Set<string>): T[] {
   const covering = [...found.map((entry) => entry.folded), ...exclude];
   return found
-    .filter((entry) => !covering.some((other) => other.length > entry.folded.length && other.includes(entry.folded)))
+    .filter((entry) => {
+      const longer = covering.filter((other) => other.length > entry.folded.length && other.includes(entry.folded));
+      if (longer.length === 0) return true;
+      const pattern = wholeWordPattern(entry.folded);
+      return !longer.some((other) => pattern.test(other));
+    })
     .map((entry) => entry.candidate);
 }
 

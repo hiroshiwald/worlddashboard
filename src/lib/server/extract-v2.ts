@@ -189,12 +189,25 @@ function extractCompromiseCandidates(text: string, map: Map<string, Candidate>):
   }
 }
 
+const CAPITAL_WORD = /^[A-Z][A-Z0-9]*[A-Z][A-Z0-9]*$/;
+
+/** True when the word just before or after [start, end), across spaces only,
+ * is also in capitals: shouted text or a dateline ("THE BIG SHOW", "LOS
+ * ANGELES"), not an acronym. */
+function inCapitalRun(text: string, start: number, end: number): boolean {
+  const before = /([A-Za-z0-9]+) +$/.exec(text.slice(0, start));
+  const after = /^ +([A-Za-z0-9]+)/.exec(text.slice(end));
+  if (before !== null && CAPITAL_WORD.test(before[1])) return true;
+  return after !== null && CAPITAL_WORD.test(after[1]);
+}
+
 function extractAcronymCandidates(text: string, map: Map<string, Candidate>): void {
   const regex = /\b[A-Z][A-Z0-9]{1,4}\b/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
     const acronym = match[0];
     if (ACRONYM_STOPLIST.has(acronym)) continue;
+    if (inCapitalRun(text, match.index, match.index + acronym.length)) continue;
     if (isDictionaryTerm(acronym)) continue;
     addCandidate(map, acronym, "organization", "acronym");
   }

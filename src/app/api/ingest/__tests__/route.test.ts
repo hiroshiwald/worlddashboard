@@ -13,12 +13,19 @@ const computeWarmupState = vi.fn();
 // issues one direct sql`...` query, unlike the other stages which only ever
 // pass `sql` through to (mocked) helper functions.
 const mockSql = vi.fn(async () => []);
+const tryAcquireLock = vi.fn();
+const getLastIngestAt = vi.fn();
 
 vi.mock("@/lib/feed-fetcher", () => ({
   fetchAllFeeds: (...args: unknown[]) => fetchAllFeeds(...args),
 }));
 vi.mock("@/lib/server/db", () => ({
   getSql: () => mockSql,
+}));
+vi.mock("@/lib/server/tick", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/tick")>()),
+  tryAcquireLock: (...args: unknown[]) => tryAcquireLock(...args),
+  getLastIngestAt: (...args: unknown[]) => getLastIngestAt(...args),
 }));
 vi.mock("@/lib/server/ingest-writer", () => ({
   persistArticles: (...args: unknown[]) => persistArticles(...args),
@@ -50,6 +57,8 @@ function authedRequest(): NextRequest {
 describe("POST /api/ingest stage attribution", () => {
   beforeEach(() => {
     process.env.INGEST_SECRET = "test-secret";
+    process.env.DATABASE_URL = "postgres://fake";
+    tryAcquireLock.mockReset().mockResolvedValue(true);
     fetchAllFeeds.mockReset();
     persistArticles.mockReset();
     sweepRetention.mockReset();
@@ -82,6 +91,29 @@ describe("POST /api/ingest stage attribution", () => {
     expect(body.signals).toEqual({ created: 0, refreshed: 0, suppressed: 0 });
     expect(body.llm).toEqual(llmStats);
     expect(body.warmup).toEqual({ active: false, daysRemaining: 0 });
+    expect(body.cpuMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("skips the run when another run holds the lock, and reports the newest article's time", async () => {
+    tryAcquireLock.mockResolvedValue(false);
+    getLastIngestAt.mockResolvedValue(new Date("2026-12-15T18:15:00.000Z"));
+    const res = await POST(authedRequest());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ triggered: false, reason: "locked", lastIngestAt: "2026-12-15T18:15:00.000Z" });
+    expect(fetchAllFeeds).not.toHaveBeenCalled();
+  });
+
+  it("checks the key before it touches the lock", async () => {
+    const res = await POST(new NextRequest("http://localhost/api/ingest", { method: "POST" }));
+    expect(res.status).toBe(401);
+    expect(tryAcquireLock).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 without touching the lock when DATABASE_URL is unset", async () => {
+    delete process.env.DATABASE_URL;
+    const res = await POST(authedRequest());
+    expect(res.status).toBe(503);
+    expect(tryAcquireLock).not.toHaveBeenCalled();
   });
 
   it("attributes a detect-signals failure while still reporting entities and earlier counts", async () => {
