@@ -215,9 +215,7 @@ describe("tracked entity matching", () => {
   });
   const ids = (title: string, rows: SqlRow[], extra: SqlRow = {}, merged: SqlRow[] = []) =>
     matchTrackedEntities({ title, summary: null, source_name: "AP", ...extra }, buildTrackedMatcher(rows, merged)).map((r) => r.entity_id);
-  const mergedRow = (memberId: string, mainId: string, name: string, aliases: string[] = []) => ({
-    entity_id: mainId, member_id: memberId, canonical_name: name, aliases,
-  });
+  const mergedRow = (mainId: string, name: string) => ({ entity_id: mainId, canonical_name: name });
 
   it("matches a single-word tracked name with a possessive", () => {
     expect(ids("Sen. Warren raises concerns over Trump's aide", [entityRow("1", "Trump")])).toEqual(["1"]);
@@ -274,22 +272,27 @@ describe("tracked entity matching", () => {
 
   it("counts a merged entity's names for its main", () => {
     const rows = [entityRow("254", "Vladimir Putin"), entityRow("1654", "New York State", ["New York"])];
-    const merged = [mergedRow("335", "254", "Putin"), mergedRow("159", "223", "New York")];
+    const merged = [mergedRow("254", "Putin"), mergedRow("223", "New York")];
     expect(ids("Inside G20: Putin speaks", rows, {}, merged)).toEqual(["254"]);
     expect(ids("Inside G20: Putin speaks", rows)).toEqual([]);
   });
 
-  it("puts a merged entity's name ahead of others, its aliases after their names", () => {
-    const rows = [entityRow("223", "New York City"), entityRow("1654", "New York State", ["New York"]), entityRow("318", "Paris"),
-      entityRow("1095", "PSG")];
-    const merged = [mergedRow("159", "223", "New York"), mergedRow("795", "1095", "Paris Saint-Germain", ["Paris"])];
-    expect(ids("Teen pleads not guilty in New York subway attack", rows, {}, merged)).toEqual(["223"]);
-    expect(ids("Paris hosts climate talks", rows, {}, merged)).toEqual(["318"]);
-    expect(ids("Paris Saint-Germain win", rows, {}, merged)).toEqual(["1095"]);
+  it("puts a merged entity's name ahead of others", () => {
+    const rows = [entityRow("223", "New York City"), entityRow("1654", "New York State", ["New York"])];
+    expect(ids("Teen pleads not guilty in New York subway attack", rows, {}, [mergedRow("223", "New York")])).toEqual(["223"]);
+    const gaza = [entityRow("9", "Gaza strip"), entityRow("642", "Gaza")];
+    expect(ids("Aid enters the Gaza Strip", gaza, {}, [mergedRow("642", "Gaza Strip")])).toEqual(["642"]);
+  });
+
+  it("does not match a merged entity's aliases", () => {
+    const rows = [entityRow("10", "Australia"), entityRow("1370", "Dow Jones Industrial Average")];
+    const merged = [{ ...mergedRow("1370", "Dow Jones"), aliases: ["Down Under", "Dow Jones Australia"] }];
+    expect(ids("Down Under braces for heatwave", rows, {}, merged)).toEqual([]);
+    expect(ids("Dow Jones closes higher", rows, {}, merged)).toEqual(["1370"]);
   });
 
   it("drops a merged entity's names when its main is not tracked", () => {
-    expect(ids("Inside G20: Putin speaks", [entityRow("1", "Russia")], {}, [mergedRow("335", "254", "Putin")])).toEqual([]);
+    expect(ids("Inside G20: Putin speaks", [entityRow("1", "Russia")], {}, [mergedRow("254", "Putin")])).toEqual([]);
   });
 
   it("does not let an alias that cannot match claim a name", () => {

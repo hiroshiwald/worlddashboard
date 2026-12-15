@@ -249,31 +249,30 @@ function ownAliases(row: SqlRow): string[] {
   return aliases.filter((alias) => carriesOwnName(alias, canonical));
 }
 
-/** A merged row's own id is member_id; entity_id is its main's. */
-function byOwnId(a: SqlRow, b: SqlRow): number {
-  return Number(a.member_id ?? a.entity_id) - Number(b.member_id ?? b.entity_id);
+function byEntityId(a: SqlRow, b: SqlRow): number {
+  return Number(a.entity_id) - Number(b.entity_id);
 }
 
 /** [name, id of the entity it counts for], in the order ingest's registry
  * gives names out (buildRegistryIndex): merged entities' own names (the
- * owner's Combine), then canonical names, then aliases by id. So "Paris" is
- * Paris, not an alias of Paris Saint-Germain, and "Amazon" is Amazon, not an
- * alias of Amazon River. Matchable names only. */
+ * owner's Combine; their aliases are not used), then canonical names, then
+ * aliases by id. So "Paris" is Paris, not an alias of France, and "Amazon"
+ * is Amazon, not an alias of Amazon River. Matchable names only. */
 function namesInLookupOrder(entityRows: SqlRow[], mergedRows: SqlRow[]): [string, string][] {
-  const merged = [...mergedRows].sort(byOwnId);
-  const tracked = [...entityRows].sort(byOwnId);
+  const tracked = [...entityRows].sort(byEntityId);
   const pairs: [string, string][] = [];
-  for (const row of [...merged, ...tracked]) pairs.push([String(row.canonical_name), String(row.entity_id)]);
-  for (const row of [...merged, ...tracked].sort(byOwnId)) {
+  for (const row of [...mergedRows, ...tracked]) pairs.push([String(row.canonical_name), String(row.entity_id)]);
+  for (const row of tracked) {
     for (const alias of ownAliases(row)) pairs.push([alias, String(row.entity_id)]);
   }
   return pairs.filter(([name]) => isMatchableName(name));
 }
 
 /** Pure. One entry per name, for the first entity that claims it
- * (namesInLookupOrder); a merged entity's names (mergedRows: entity_id is the
- * main's, member_id its own) count for its main. A bare surname matches only
- * when it is listed as an alias; no surname is derived. */
+ * (namesInLookupOrder). mergedRows are entities combined into a tracked
+ * main: entity_id is the main's id, canonical_name the merged entity's own
+ * name. A bare surname matches only when it is listed as an alias; no
+ * surname is derived. */
 export function buildTrackedMatcher(entityRows: SqlRow[], mergedRows: SqlRow[] = []): CandidateMatcher<TrackedName> {
   const owners = new Map(entityRows.map((row) => [String(row.entity_id), row]));
   const claimed = new Set<string>();
@@ -411,10 +410,10 @@ async function loadTrackedEntities(sql: Sql): Promise<SqlRow[]> {
     FROM entities tn WHERE tn.status = 'tracked'`;
 }
 
-/** Names of entities the owner combined into a tracked entity. */
+/** Names of entities the owner combined into a tracked entity, oldest first. */
 async function loadMergedNames(sql: Sql): Promise<SqlRow[]> {
-  return sql`SELECT m.merged_into AS entity_id, m.id AS member_id, m.canonical_name, m.aliases
-    FROM entities m JOIN entities main ON main.id = m.merged_into WHERE main.status = 'tracked'`;
+  return sql`SELECT m.merged_into AS entity_id, m.canonical_name
+    FROM entities m JOIN entities main ON main.id = m.merged_into WHERE main.status = 'tracked' ORDER BY m.id`;
 }
 
 async function loadCandidates(sql: Sql, pageRows: SqlRow[]): Promise<SqlRow[]> {

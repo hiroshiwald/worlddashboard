@@ -1227,14 +1227,14 @@ describe("isNameLikeAlias", () => {
 });
 
 describe("buildRegistryIndex", () => {
-  it("maps a merged name to its main entity, over a lower-id entity's alias", () => {
+  it("maps a merged entity's name, not its aliases, to its main, over a lower-id entity's alias", () => {
     const index = buildRegistryIndex([
       { id: "1", canonical_name: "Alexandria Ocasio", type: "person", aliases: ["AOC"], merged_into: null },
       { id: "2", canonical_name: "Alexandria Ocasio-Cortez", type: "person", aliases: [], merged_into: null },
       { id: "3", canonical_name: "AOC", type: "person", aliases: ["Ocasio-Cortez"], merged_into: "2" },
     ]);
     expect(index.get("aoc")).toEqual({ id: 2, canonicalName: "Alexandria Ocasio-Cortez", type: "person" });
-    expect(index.get("ocasio-cortez")?.id).toBe(2);
+    expect(index.has("ocasio-cortez")).toBe(false);
     expect(index.get("alexandria ocasio")?.id).toBe(1);
   });
 
@@ -1247,7 +1247,7 @@ describe("buildRegistryIndex", () => {
     expect(index.get("hexagone")?.id).toBe(18);
   });
 
-  it("lets a merged entity's name, not its aliases, outrank other entities", () => {
+  it("does not let a merged entity's aliases take other names", () => {
     const index = buildRegistryIndex([
       { id: "10", canonical_name: "Australia", type: "country", aliases: ["Commonwealth of Australia"], merged_into: null },
       { id: "987", canonical_name: "Dow", type: "financial_asset", aliases: ["Australia", "Commonwealth of Australia", "Down Under"], merged_into: "1370" },
@@ -1256,7 +1256,7 @@ describe("buildRegistryIndex", () => {
     expect(index.get("dow")?.id).toBe(1370);
     expect(index.get("australia")?.id).toBe(10);
     expect(index.get("commonwealth of australia")?.id).toBe(10);
-    expect(index.get("down under")?.id).toBe(1370);
+    expect(index.has("down under")).toBe(false);
   });
 
   it("lets a merged entity's name outrank another entity's name of the same key", () => {

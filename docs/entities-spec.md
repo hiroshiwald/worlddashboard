@@ -80,12 +80,12 @@ Test: Separate of United Fidelity restores its 3 links and the main's 4. No chan
 
 ### 3.4 Locks
 
-1. In `buildRegistryIndex` (entity-ingest.ts line 185), index merged entities first, mapped to the main. Select `merged_into` in `loadEntityRegistry` (line 207).
+1. In `buildRegistryIndex` (entity-ingest.ts), give each name to its first claim: a merged entity's canonical name, mapped to the main; then each unmerged entity's canonical name; then the name-like aliases of unmerged entities, in id order. Do not use a merged entity's aliases. Select `merged_into` in `loadEntityRegistry`. The Newsfeed matcher (`buildTrackedMatcher` in feed.ts) uses the same order.
 2. `mergeAliases` (fame-sweep.ts line 96) and `appendWikiAliases` (entity-ingest.ts line 817) skip names in `not_aliases`.
 3. `canJoin` (soft-merge.ts line 102) returns false when one entity's `not_aliases` holds the other's name. Add `notAliases` to `MergeEntity` (line 1) and to its loaders in feed.ts, graph.ts, entity-facts.ts and merge-suggestions.ts.
 4. Add no type lock column: only the PATCH (src/app/api/entities/[id]/route.ts line 238) writes `entities.type` after the insert.
 
-Test: a merged name maps to the main over a lower-id alias. `mergeAliases` skips `not_aliases`. Ingest keeps an existing type. Two entities that share a `wiki_title` form no group after a No.
+Test: a merged name maps to the main over a lower-id alias and over another entity's name of the same key. A merged entity's aliases map to no entity. `mergeAliases` skips `not_aliases`. Ingest keeps an existing type. Two entities that share a `wiki_title` form no group after a No.
 
 ### 3.5 To review
 
