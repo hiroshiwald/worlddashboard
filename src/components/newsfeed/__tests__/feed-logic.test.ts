@@ -142,4 +142,15 @@ describe("headline", () => {
   it("strips the publisher suffix when there is no translation", () => {
     expect(headline(article({ title: "Iran attacks - Wire", titleEn: null }))).toEqual({ text: "Iran attacks", original: null });
   });
+
+  it("is no translation when title_en repeats an English title", () => {
+    const title = "I tried OpenAI\u2019s Skydive agent \u2013 it\u2019s fast - ZDNET";
+    const titleEn = "I tried OpenAI's Skydive agent - it's fast";
+    expect(headline(article({ title, titleEn }))).toEqual({ text: "I tried OpenAI\u2019s Skydive agent \u2013 it\u2019s fast", original: null });
+  });
+
+  it("is no translation when title_en repeats a title whose suffix is not stripped", () => {
+    const title = "Nissan cuts time | NHK WORLD-JAPAN News";
+    expect(headline(article({ title, titleEn: title }))).toEqual({ text: title, original: null });
+  });
 });
