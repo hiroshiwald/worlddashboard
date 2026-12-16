@@ -82,9 +82,41 @@ describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
     expect(member?.entities.map((e) => [e.name, e.status])).toEqual([["K3", "tracked"]]);
   });
 
+  it("names the maker that made ingest track a product", async () => {
+    const [maker] = await sql!`INSERT INTO entities (canonical_name, type) VALUES ('Maker Labs', 'company') RETURNING id`;
+    await sql!`UPDATE entities SET tracked_via = ${maker.id} WHERE canonical_name = 'K3'`;
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    const head = feed.items.find((a) => Number(a.id) === ids.head);
+    expect(head?.entities.map((e) => [e.name, e.trackedVia])).toEqual([["K3", "Maker Labs"]]);
+    await sql!`UPDATE entities SET attention = 'priority' WHERE canonical_name = 'K3'`;
+    const after = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    const row = after.items.find((a) => Number(a.id) === ids.head);
+    expect(row?.entities.map((e) => [e.name, e.trackedVia])).toEqual([["K3", null]]);
+    await sql!`UPDATE entities SET attention = 'watch' WHERE canonical_name = 'K3'`;
+  });
+
   it("does not copy a name to another article whose text contains it", async () => {
     const tags = await tagsById();
     expect(tags.get(ids.unlinked)).toEqual([]);
     expect(tags.get(ids.junk)).toEqual(["In The"]);
+  });
+
+  async function pendingById(): Promise<Map<number, boolean>> {
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    return new Map(feed.items.map((a) => [Number(a.id), a.namesPending]));
+  }
+
+  it("marks a row as finding names until its head is read", async () => {
+    let pending = await pendingById();
+    expect([pending.get(ids.head), pending.get(ids.member), pending.get(ids.unlinked)]).toEqual([true, true, true]);
+    await sql!`UPDATE articles SET entities_processed_at = now() WHERE id = ${ids.head}`;
+    pending = await pendingById();
+    expect([pending.get(ids.head), pending.get(ids.member), pending.get(ids.unlinked)]).toEqual([false, false, true]);
+  });
+
+  it("does not mark a row that is too old for extraction", async () => {
+    await sql!`UPDATE articles SET first_seen_at = now() - interval '7 hours' WHERE id = ${ids.unlinked}`;
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    expect(feed.items.find((a) => Number(a.id) === ids.unlinked)?.namesPending).toBe(false);
   });
 });

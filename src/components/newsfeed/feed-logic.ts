@@ -1,4 +1,4 @@
-import { stripPublisherSuffix } from "@/lib/candidate-match";
+import { foldText, stripPublisherSuffix } from "@/lib/candidate-match";
 import type { FeedArticle, FeedCandidate, FeedEntity, FeedResponse } from "@/lib/server/feed";
 
 export type { FeedArticle, FeedCandidate, FeedEntity, FeedResponse };
@@ -9,10 +9,21 @@ const NEW_ENTITY_MS = 24 * HOUR_MS;
 const PUBLISH_LAG_MS = 6 * HOUR_MS;
 const STALE_MS = 2 * HOUR_MS;
 
-/** Headline text, plus the original title when it was translated (shown on hover with a "Translated" tag). */
+/** Letters and digits only: "OpenAI’s agent – fast" equals "OpenAI's agent - fast". */
+function textKey(text: string): string {
+  return foldText(text).replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Headline text, plus the original title when it was translated (shown on
+ * hover with a "Translated" tag). The LLM also returns title_en for English
+ * titles; a title_en with the same words as the title is no translation. */
 export function headline(article: FeedArticle): { text: string; original: string | null } {
-  if (article.titleEn) return { text: article.titleEn, original: article.title };
-  return { text: stripPublisherSuffix(article.title), original: null };
+  const own = stripPublisherSuffix(article.title);
+  const key = article.titleEn ? textKey(article.titleEn) : "";
+  if (article.titleEn && key !== textKey(own) && key !== textKey(article.title)) {
+    return { text: article.titleEn, original: article.title };
+  }
+  return { text: own, original: null };
 }
 
 /** One entity-or-candidate line in an article's third column. */
@@ -42,6 +53,7 @@ function assertArticle(raw: unknown): FeedArticle {
     typeof raw.title === "string" &&
     typeof raw.link === "string" &&
     typeof raw.firstSeenAt === "string" &&
+    typeof raw.namesPending === "boolean" &&
     Array.isArray(raw.entities) &&
     Array.isArray(raw.candidates);
   if (!ok) throw new Error("feed: item has an unexpected shape");
@@ -169,6 +181,7 @@ export function applyCandidateStatus(
       status,
       role: "satellite",
       firstSeenAt: candidate.firstSeenAt,
+      trackedVia: null,
     };
     return {
       ...article,

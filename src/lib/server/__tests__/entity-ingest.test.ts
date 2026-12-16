@@ -9,6 +9,7 @@ import {
   dedupeMentions,
   chunkArticles,
   countableMentions,
+  renameRelations,
 } from "../entity-ingest";
 import { isLlmConfigured, submitBatch, pollBatch, fetchBatchResults } from "../llm-extract";
 import type { Sql, SqlRow } from "../db";
@@ -113,7 +114,7 @@ describe("selectUnprocessedHeads (via processNewArticles)", () => {
         batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes: null },
         failureReasons: {},
       },
-      entities: { autoAccepted: 0 },
+      entities: { autoAccepted: 0, trackedViaMaker: 0 },
       relations: { written: 0 },
       backfill: { submitted: 0, remaining: 0 },
     });
@@ -662,6 +663,19 @@ describe("no pending batch, LLM configured: submitting a new batch", () => {
     expect(insertBatchCall!.values).toEqual(["batch_1", expect.any(String), [1]]);
   });
 
+  it("sends a post's stored opening text to the batch with its title", async () => {
+    vi.mocked(submitBatch).mockResolvedValue({ ok: true, batchId: "batch_1" });
+    const { sql } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) return [{ ...headRow, page_excerpt: "A Blog post by IBM Research. We present RAD-TFM." }, { ...headRow, id: "2" }];
+      return [];
+    }));
+
+    await processNewArticles(sql);
+
+    const chunks = vi.mocked(submitBatch).mock.lastCall![2];
+    expect(chunks[0].map((a) => a.excerpt)).toEqual(["A Blog post by IBM Research. We present RAD-TFM.", ""]);
+  });
+
   it("falls back to heuristic extraction this tick on a submit failure, tallying the reason", async () => {
     vi.mocked(submitBatch).mockResolvedValue({ ok: false, reason: "submit_http_529" });
     const russiaHead = { ...headRow, title: "Russia announces new policy." };
@@ -999,6 +1013,89 @@ describe("pending batch: ended", () => {
     const markCall = calls[calls.length - 1];
     expect(markCall.query).toContain("entities_processed_at = now()");
     expect(markCall.values[0]).toEqual([1]); // id 2 never appears anywhere
+  });
+});
+
+describe("pending batch: versioned product names", () => {
+  const heads = [
+    { id: "1", title: "Gemini Decision 2: A frontier decision model", summary: "", published_at: "2026-07-15T09:00:00Z", first_seen_at: "2026-07-15T09:00:00Z", source_name: "Source A" },
+  ];
+
+  beforeEach(() => {
+    vi.mocked(isLlmConfigured).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.mocked(isLlmConfigured).mockReturnValue(false);
+    vi.mocked(pollBatch).mockReset();
+    vi.mocked(fetchBatchResults).mockReset();
+  });
+
+  it("stores the name with the version the title gives it", async () => {
+    vi.mocked(pollBatch).mockResolvedValue({ status: "ended", resultsUrl: "https://x/results" });
+    vi.mocked(fetchBatchResults).mockResolvedValue({
+      byChunk: new Map([[0, {
+        candidates: new Map([[0, [{ display: "Gemini", norm: "gemini", typeHint: "technology" as const, layer: "llm" as const, prominence: "known" as const }]]]),
+        relations: new Map(),
+        topics: new Map([[0, "AI"]]),
+        titlesEn: new Map(),
+      }]]),
+      chunkFailures: new Map(),
+      inputTokens: 1000,
+      outputTokens: 500,
+    });
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("FROM llm_batches")) return [{ batch_id: "batch_1", submitted_at: new Date().toISOString(), article_ids: ["1"] }];
+      if (call.query.includes("FROM articles a") && !call.query.includes("dup_group_id")) return heads;
+      return [];
+    });
+
+    await processNewArticles(sql);
+
+    const payload = JSON.parse(findCall(calls, "INSERT INTO entity_candidates")!.values[0] as string) as { name_norm: string }[];
+    expect(payload.map((p) => p.name_norm)).toEqual(["gemini decision 2"]);
+  });
+
+  it("tracks a new product in a first-party post when the owner tracks its maker", async () => {
+    const post = { id: "2", title: "Introducing Skydive", summary: "", published_at: "2026-07-15T09:00:00Z", first_seen_at: "2026-07-15T09:00:00Z", source_name: "OpenAI News", link: "https://openai.com/index/skydive" };
+    vi.mocked(pollBatch).mockResolvedValue({ status: "ended", resultsUrl: "https://x/results" });
+    vi.mocked(fetchBatchResults).mockResolvedValue({
+      byChunk: new Map([[0, {
+        candidates: new Map([[0, [{ display: "Skydive", norm: "skydive", typeHint: "product" as const, layer: "llm" as const, prominence: "known" as const }]]]),
+        relations: new Map(),
+        topics: new Map([[0, "AI"]]),
+        titlesEn: new Map(),
+      }]]),
+      chunkFailures: new Map(),
+      inputTokens: 1000,
+      outputTokens: 500,
+    });
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("FROM llm_batches")) return [{ batch_id: "batch_1", submitted_at: new Date().toISOString(), article_ids: ["2"] }];
+      if (call.query.includes("FROM articles a") && !call.query.includes("dup_group_id")) return [post];
+      if (call.query.includes("FROM entities ORDER BY id")) return [{ id: "5", canonical_name: "OpenAI", type: "company", aliases: [], wiki_title: null, merged_into: null }];
+      if (call.query.includes("AND followed AND merged_into IS NULL")) return [{ id: "5" }];
+      if (call.query.includes("FROM entity_candidates")) return [{ name_norm: "skydive", display_name: "Skydive", type_hint: "product", first_seen_at: post.first_seen_at, last_seen_at: post.first_seen_at }];
+      if (call.query.includes("INSERT INTO entities (canonical_name, type, first_seen_at")) return [{ id: "9" }];
+      if (call.query.includes("SELECT merged_into, snooze_at")) return [{ merged_into: null, snooze_at: null, returned_at: null }];
+      if (call.query.includes("tracked_via = ")) return [{ id: "9" }];
+      return [];
+    });
+
+    const stats = await processNewArticles(sql);
+
+    expect(stats.entities.trackedViaMaker).toBe(1);
+    expect(findCall(calls, "tracked_via = ")!.values).toEqual(expect.arrayContaining([5, 9]));
+  });
+});
+
+describe("renameRelations", () => {
+  it("points relations at the grown names and leaves the rest", () => {
+    const relations = [{ source: "Gemini", target: "Google DeepMind", relation: "other" as const }];
+    expect(renameRelations(relations, new Map([["gemini", "Gemini Decision 2"]]))).toEqual([
+      { source: "Gemini Decision 2", target: "Google DeepMind", relation: "other" },
+    ]);
+    expect(renameRelations(relations, new Map())).toBe(relations);
   });
 });
 

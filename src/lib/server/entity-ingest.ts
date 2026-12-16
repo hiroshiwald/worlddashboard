@@ -1,7 +1,8 @@
 import type { Sql, SqlRow } from "./db";
-import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
+import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, extendVersionedNames, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
-import { sourceActor } from "../source-actor";
+import { articleActor } from "../source-actor";
+import { collectMakerLinks, trackMadeProducts } from "./maker-tracking";
 import {
   isLlmConfigured,
   submitBatch,
@@ -20,7 +21,9 @@ import { levelColumns } from "./names";
 import { OTHER_TOPIC } from "../topic-membership";
 import { BACKFILL_FROM, BACKFILL_TO, BACKFILL_MAX_PER_RUN, selectBackfillRows, countBackfillRemaining, markBackfillAttempted } from "./backfill";
 
-const LOOKBACK_HOURS = 6;
+/** Heads older than this are never selected for extraction. Exported for
+ * the Newsfeed's "Finding names" marker (feed.ts). */
+export const LOOKBACK_HOURS = 6;
 const MAX_CANDIDATE_SOURCES = 10;
 const MAX_SAMPLE_TITLES = 3;
 const MAX_CONTEXTS = 3;
@@ -61,7 +64,9 @@ export interface EntityIngestStats {
   /** Famous-prominence LLM candidates inserted straight into entities
    * (status 'tracked') instead of the review queue — see classifyCandidate.
    * A subset of newEntities above, broken out for visibility. */
-  entities: { autoAccepted: number };
+  /** trackedViaMaker: new products ingest tracked because the owner
+   * tracks their maker (see maker-tracking.ts). */
+  entities: { autoAccepted: number; trackedViaMaker: number };
   relations: { written: number };
   /** One-off November catch-up (see backfill.ts): articles added to this
    * run's batch, and window heads still without a topic. */
@@ -88,6 +93,10 @@ interface HeadArticle {
   id: number;
   title: string;
   summary: string;
+  /** Opening text of a first-party post whose feed sent no summary
+   * (page-excerpt.ts); "" when none. Read by the LLM only. */
+  excerpt: string;
+  link: string;
   effectiveAt: Date;
   arrivalAt: Date;
   sourceName: string;
@@ -101,6 +110,8 @@ function parseHeadRow(row: SqlRow): HeadArticle {
     id: Number(row.id),
     title: String(row.title),
     summary: row.summary != null ? String(row.summary) : "",
+    excerpt: row.page_excerpt != null ? String(row.page_excerpt) : "",
+    link: String(row.link),
     effectiveAt: toDate(row.published_at ?? row.first_seen_at),
     arrivalAt: toDate(row.first_seen_at),
     sourceName: String(row.source_name),
@@ -120,7 +131,7 @@ function parseHeadRow(row: SqlRow): HeadArticle {
 // selection (they're already spoken for) — see resolvePendingBatchStage.
 async function selectUnprocessedHeads(sql: Sql, excludeIds: number[] = []): Promise<HeadArticle[]> {
   const rows = await sql`
-    SELECT a.id, a.title, a.summary, a.published_at, a.first_seen_at, a.source_name
+    SELECT a.id, a.title, a.summary, a.page_excerpt, a.link, a.published_at, a.first_seen_at, a.source_name
     FROM articles a
     WHERE a.dup_group_id IS NULL
       AND a.first_seen_at >= now() - make_interval(hours => ${LOOKBACK_HOURS}::int)
@@ -139,7 +150,7 @@ async function loadHeadsByIds(sql: Sql, ids: number[]): Promise<Map<number, Head
   // backfill.ts) load even when processed; their counts are guarded in
   // processNewArticles via countableMentions.
   const rows = await sql`
-    SELECT a.id, a.title, a.summary, a.published_at, a.first_seen_at, a.source_name, a.entities_processed_at
+    SELECT a.id, a.title, a.summary, a.page_excerpt, a.link, a.published_at, a.first_seen_at, a.source_name, a.entities_processed_at
     FROM articles a
     WHERE a.id = ANY(${ids}::bigint[])
       AND (a.entities_processed_at IS NULL
@@ -388,7 +399,7 @@ function processArticle(
 ): boolean {
   try {
     const sentiment = scoreSentiment(`${article.title} ${article.summary}`);
-    const withActor = addActorCandidate(candidates, sourceActor(article.sourceName));
+    const withActor = addActorCandidate(candidates, articleActor(article.sourceName, article.link));
     const classifications = withActor.map((c) => classifyCandidate(c, article, sentiment, registry));
     const resolvedNames = collectResolvedNames(classifications);
 
@@ -578,14 +589,15 @@ function applyBatchResults(
         return;
       }
       try {
-        candidatesByArticle.set(id, mergeLlmWithDictionary(llmCandidates, head.title, head.summary));
+        const named = extendVersionedNames(llmCandidates, head.title);
+        candidatesByArticle.set(id, mergeLlmWithDictionary(named.candidates, head.title, head.summary));
         llmUsed += 1;
         const topic = chunkResult?.topics.get(j);
         if (topic) topicByArticle.set(id, topic);
         const titleEn = chunkResult?.titlesEn.get(j);
         if (titleEn) titleEnByArticle.set(id, titleEn);
         const relations = chunkResult?.relations.get(j);
-        if (relations && relations.length > 0) relationsByArticle.set(id, relations);
+        if (relations && relations.length > 0) relationsByArticle.set(id, renameRelations(relations, named.renamed));
       } catch (err) {
         logArticleFailure(id, err);
         candidatesByArticle.set(id, null);
@@ -593,6 +605,13 @@ function applyBatchResults(
     });
   }
   return llmUsed;
+}
+
+/** Pure. Points the article's relations at names that extendVersionedNames grew. */
+export function renameRelations(relations: ExtractedRelation[], renamed: Map<string, string>): ExtractedRelation[] {
+  if (renamed.size === 0) return relations;
+  const rename = (name: string): string => renamed.get(normalizeName(name)) ?? name;
+  return relations.map((r) => ({ ...r, source: rename(r.source), target: rename(r.target) }));
 }
 
 // Whole-batch heuristic fallback: no-key, abandoned-timeout, or a
@@ -694,7 +713,7 @@ async function submitNewBatchStage(
   if (batchHeads.length === 0) return { headById, candidatesByArticle: new Map(), submittedArticles: 0, backfillSubmitted: 0 };
 
   const settings = await getSettings(sql);
-  const chunks = chunkArticles(batchHeads, MAX_BATCH_SIZE).map((chunk) => chunk.map((a, j) => ({ index: j, title: a.title, summary: a.summary })));
+  const chunks = chunkArticles(batchHeads, MAX_BATCH_SIZE).map((chunk) => chunk.map((a, j) => ({ index: j, title: a.title, summary: a.summary, excerpt: a.excerpt })));
   const submitResult = await submitBatch(sql, settings.llm_monthly_budget_usd, chunks, await loadTopicLabels(sql));
   if (!submitResult.ok) {
     tally(submitResult.reason, submitResult.sample);
@@ -1354,7 +1373,7 @@ function emptyEntityIngestStats(
       used: false, articles: 0, monthCostUsd: 0, batch, failureReasons,
       ...(errorSamples.length > 0 ? { errorSamples } : {}),
     },
-    entities: { autoAccepted: 0 },
+    entities: { autoAccepted: 0, trackedViaMaker: 0 },
     relations: { written: 0 },
     backfill: { submitted: 0, remaining: 0 },
   };
@@ -1400,7 +1419,12 @@ export async function processNewArticles(sql: Sql): Promise<EntityIngestStats> {
   await upsertEntityEdges(sql, rollupEntityEdges(counted));
   const candidatesTouched = await persistCandidates(sql, sightings);
   const relationIds = classified.processedArticleIds.filter((id) => !reprocessedIds.has(id));
-  const relationsWritten = await persistRelations(sql, registry.byName, insertedEntities, heads, relationIds, pending.relationsByArticle);
+  const relationHeads = relationIds.map((id) => headById.get(id)!);
+  const makerLinks = collectMakerLinks(relationHeads, candidatesByArticle, pending.relationsByArticle);
+  const index = buildRelationResolutionIndex(registry.byName, insertedEntities);
+  const made = await trackMadeProducts(sql, makerLinks, index, new Date());
+  const relationEntities = [...insertedEntities, ...made.created];
+  const relationsWritten = await persistRelations(sql, registry.byName, relationEntities, heads, relationIds, pending.relationsByArticle);
   // Marking processed is deliberately the LAST WRITE of a run: a crash
   // between the aggregate writes above and this UPDATE leaves this batch's
   // articles unmarked, so they retry next run — additive rollups (mentions,
@@ -1422,7 +1446,7 @@ export async function processNewArticles(sql: Sql): Promise<EntityIngestStats> {
       used: pending.llmUsed > 0, articles: pending.llmUsed, monthCostUsd, batch, failureReasons,
       ...(errorSamples.size > 0 ? { errorSamples: Array.from(errorSamples) } : {}),
     },
-    entities: { autoAccepted: autoAcceptedCount },
+    entities: { autoAccepted: autoAcceptedCount, trackedViaMaker: made.tracked },
     relations: { written: relationsWritten },
     backfill,
   };

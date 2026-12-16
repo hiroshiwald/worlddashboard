@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeName, extractCandidates, addCandidate, addActorCandidate, Candidate } from "../extract-v2";
+import { normalizeName, extractCandidates, addCandidate, addActorCandidate, versionedName, extendVersionedNames, Candidate } from "../extract-v2";
 
 describe("normalizeName", () => {
   it("folds diacritics", () => {
@@ -286,5 +286,65 @@ describe("addActorCandidate", () => {
 
   it("adds an actor the text does not name as an organization", () => {
     expect(addActorCandidate([], "Sakana AI")).toEqual([{ display: "Sakana AI", norm: "sakana ai", typeHint: "organization", layer: "dictionary" }]);
+  });
+});
+
+describe("versionedName", () => {
+  it("adds the capitalized words and version number that follow the name", () => {
+    expect(versionedName("Gemini", "Gemini Decision 2: A frontier decision model")).toBe("Gemini Decision 2");
+    expect(versionedName("Claude", "Claude Opus 5 beats rivals")).toBe("Claude Opus 5");
+    expect(versionedName("DeepSeek", "DeepSeek V4.1 is out")).toBe("DeepSeek V4.1");
+  });
+
+  it("keeps the name when the following words do not end in a number", () => {
+    expect(versionedName("Gemini", "Google opens Computer Use to free Gemini Mac users")).toBe("Gemini");
+  });
+
+  it("stops at the first number", () => {
+    expect(versionedName("Gemini", "Gemini 3 Pro launches")).toBe("Gemini 3");
+    expect(versionedName("Windows", "Windows 11 Gets 3 New Features")).toBe("Windows 11");
+    expect(versionedName("iPhone", "iPhone 17 Sales Rise 10 Percent")).toBe("iPhone 17");
+  });
+
+  it("does not take a quantity in a title-case headline for a version", () => {
+    expect(versionedName("ChatGPT", "ChatGPT Tops 800 Million Weekly Users")).toBe("ChatGPT");
+    expect(versionedName("Claude", "Claude Hits 1 Billion Messages")).toBe("Claude");
+  });
+
+  it("takes words before the number when the phrase ends after it", () => {
+    expect(versionedName("Gemini", "Gemini Decision 2 - The Verge")).toBe("Gemini Decision 2");
+    expect(versionedName("Gemini", "Meet Gemini Decision 2")).toBe("Gemini Decision 2");
+  });
+
+  it("does not count a year or a number glued to letters", () => {
+    expect(versionedName("Copilot", "Copilot Summit 2026 opens")).toBe("Copilot");
+    expect(versionedName("Gemini", "Gemini 2nd edition")).toBe("Gemini");
+  });
+
+  it("keeps the name when the title does not hold it as a whole word", () => {
+    expect(versionedName("Gemini", "Geminis 2 arrive")).toBe("Gemini");
+    expect(versionedName("Skydive", "OpenAI agent review")).toBe("Skydive");
+  });
+
+  it("adds at most three words", () => {
+    expect(versionedName("Llama", "Llama Big Fast Model 4")).toBe("Llama");
+  });
+});
+
+describe("extendVersionedNames", () => {
+  const gemini: Candidate = { display: "Gemini", norm: "gemini", typeHint: "technology", layer: "llm", prominence: "famous", wiki: "Gemini (language model)", roleContext: "model" };
+
+  it("grows an LLM product name and drops the family's wiki title and prominence", () => {
+    const { candidates, renamed } = extendVersionedNames([gemini], "Gemini Decision 2: A frontier decision model");
+    expect(candidates).toEqual([{ display: "Gemini Decision 2", norm: "gemini decision 2", typeHint: "technology", layer: "llm", roleContext: "model" }]);
+    expect(renamed).toEqual(new Map([["gemini", "Gemini Decision 2"]]));
+  });
+
+  it("leaves other types and other layers alone", () => {
+    const company: Candidate = { ...gemini, typeHint: "company" };
+    const dictionary: Candidate = { ...gemini, layer: "dictionary" };
+    const { candidates, renamed } = extendVersionedNames([company, dictionary], "Gemini Decision 2 ships");
+    expect(candidates).toEqual([company, dictionary]);
+    expect(renamed.size).toBe(0);
   });
 });

@@ -59,7 +59,10 @@ function EntityLine({ row, index, h }: { row: RowEntity; index: number; h: RowHa
         )}
       </span>
       {row.status === "tracked" && (
-        <span className="rounded-full border border-emerald-500 px-2 text-[11px] text-emerald-500">Tracking</span>
+        <span className="flex items-center gap-1">
+          <span className="rounded-full border border-emerald-500 px-2 text-[11px] text-emerald-500">Tracking</span>
+          {row.entity?.trackedVia && <span className={`text-[11px] ${muted(h.dark)}`}>via {row.entity.trackedVia}</span>}
+        </span>
       )}
       {row.status === "candidate" && isAdmin && (
         <span className="flex gap-1">
@@ -108,6 +111,7 @@ export default function FeedRow({ article, h }: { article: FeedArticle; h: RowHa
         {rows.map((row, i) => (
           <EntityLine key={row.key} row={row} index={i} h={h} />
         ))}
+        {article.namesPending && <li className={`text-xs ${muted(h.dark)}`}>Finding names…</li>}
       </ol>
     </article>
   );

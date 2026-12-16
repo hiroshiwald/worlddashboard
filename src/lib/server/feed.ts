@@ -4,7 +4,8 @@ import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
 import { buildCandidateMatcher, carriesOwnName, foldText, isCleanName, isMatchableName, keepLongest, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
-import { sourceActor } from "../source-actor";
+import { articleActor } from "../source-actor";
+import { LOOKBACK_HOURS } from "./entity-ingest";
 
 export class FeedParamError extends Error {}
 
@@ -15,6 +16,9 @@ export interface FeedEntity {
   status: "candidate" | "tracked" | "dismissed";
   role: EntityRole;
   firstSeenAt: string;
+  /** The tracked maker that made ingest track this product (maker-tracking.ts),
+   * while its level is still Watch. */
+  trackedVia: string | null;
 }
 
 /** An untracked name (entity_candidates row) that extraction found in this
@@ -36,6 +40,9 @@ export interface FeedArticle {
   firstSeenAt: string;
   publishedAt: string | null;
   titleEn: string | null;
+  /** True while ingest has not yet extracted names from this row's head and
+   * still will (it arrived inside the extraction lookback window). */
+  namesPending: boolean;
   entities: FeedEntity[];
   candidates: FeedCandidate[];
 }
@@ -148,10 +155,11 @@ export function toFeedEntity(row: SqlRow, role: EntityRole): FeedEntity {
     status: feedStatus(status, row.followed),
     role,
     firstSeenAt: toIso(row.entity_first_seen_at),
+    trackedVia: row.via_name == null ? null : String(row.via_name),
   };
 }
 
-export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: FeedCandidate[] = []): FeedArticle {
+export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: FeedCandidate[] = [], namesPending = false): FeedArticle {
   return {
     id: String(row.id),
     title: String(row.title),
@@ -161,6 +169,7 @@ export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: F
     firstSeenAt: toIso(row.first_seen_at),
     publishedAt: row.published_at == null ? null : toIso(row.published_at),
     titleEn: row.title_en == null ? null : String(row.title_en),
+    namesPending,
     entities,
     candidates,
   };
@@ -297,7 +306,7 @@ export function indexTrackedNames(entityRows: SqlRow[]): Map<string, SqlRow> {
 /** Pure. The tracked entity named like the row's first-party actor
  * (source-actor.ts), which the title need not name; none for a news outlet. */
 export function matchActorEntity(row: SqlRow, byName: Map<string, SqlRow>): SqlRow[] {
-  const actor = sourceActor(String(row.source_name));
+  const actor = articleActor(String(row.source_name), String(row.link));
   if (actor === null) return [];
   const found = byName.get(foldText(actor));
   if (found === undefined) return [];
@@ -383,18 +392,21 @@ async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> 
 async function loadArticleEntities(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
   if (articleIds.length === 0) return [];
   return sql`SELECT a.id AS article_id, e.id AS entity_id, e.canonical_name, e.type, e.status, e.followed,
-      e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at
+      e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at,
+      CASE WHEN e.attention = 'watch' THEN v.canonical_name END AS via_name
     FROM articles a
     JOIN article_entities ae ON ae.article_id IN (a.id, a.dup_group_id)
     JOIN entities e ON e.id = ae.entity_id
+    LEFT JOIN entities v ON v.id = e.tracked_via
     WHERE a.id = ANY(${articleIds}::bigint[])
     ORDER BY a.id, e.id`;
 }
 
 async function loadTrackedEntities(sql: Sql): Promise<SqlRow[]> {
   return sql`SELECT tn.id AS entity_id, tn.canonical_name, tn.type, tn.status, tn.followed, tn.aliases, tn.not_aliases, tn.fame, tn.wiki_title,
-      tn.first_seen_at AS entity_first_seen_at
-    FROM entities tn WHERE tn.status = 'tracked'`;
+      tn.first_seen_at AS entity_first_seen_at,
+      CASE WHEN tn.attention = 'watch' THEN v.canonical_name END AS via_name
+    FROM entities tn LEFT JOIN entities v ON v.id = tn.tracked_via WHERE tn.status = 'tracked'`;
 }
 
 /** Names of entities the owner combined into a tracked entity, oldest first. */
@@ -414,6 +426,18 @@ async function loadLinkedCandidates(sql: Sql, articleIds: string[]): Promise<Sql
     JOIN entity_candidates c ON c.name_norm = ca.name_norm
     WHERE a.id = ANY(${articleIds}::bigint[])
     ORDER BY a.id, c.mention_count DESC, c.name_norm`;
+}
+
+/** Page rows whose head (the row itself, or its duplicate group's head) has
+ * no extraction yet and is young enough for ingest to still select it. */
+async function loadPendingIds(sql: Sql, articleIds: string[]): Promise<Set<string>> {
+  if (articleIds.length === 0) return new Set();
+  const rows = await sql`SELECT a.id FROM articles a
+    JOIN articles h ON h.id = COALESCE(a.dup_group_id, a.id)
+    WHERE a.id = ANY(${articleIds}::bigint[])
+      AND h.entities_processed_at IS NULL
+      AND h.first_seen_at >= now() - make_interval(hours => ${LOOKBACK_HOURS}::int)`;
+  return new Set(rows.map((row) => String(row.id)));
 }
 
 async function loadRoles(sql: Sql, entityRows: SqlRow[]): Promise<Map<string, EntityRole>> {
@@ -503,11 +527,16 @@ export async function loadFeed(sql: Sql, params: FeedParams): Promise<FeedRespon
   const [rows, lastIngest] = await Promise.all([loadArticlePage(sql, params), getLastIngestAt(sql)]);
   const { pageRows, nextCursor } = paginate(rows, params);
   const ids = pageRows.map((row) => String(row.id));
-  const [byArticle, candidateRows] = await Promise.all([buildArticleEntities(sql, pageRows), loadLinkedCandidates(sql, ids)]);
+  const [byArticle, candidateRows, pendingIds] = await Promise.all([
+    buildArticleEntities(sql, pageRows),
+    loadLinkedCandidates(sql, ids),
+    loadPendingIds(sql, ids),
+  ]);
   const linked = groupByArticle(candidateRows);
   const items = pageRows.map((row) => {
-    const entities = byArticle.get(String(row.id)) ?? [];
-    return toFeedArticle(row, entities, articleCandidates(row, entities, linked.get(String(row.id)) ?? []));
+    const id = String(row.id);
+    const entities = byArticle.get(id) ?? [];
+    return toFeedArticle(row, entities, articleCandidates(row, entities, linked.get(id) ?? []), pendingIds.has(id));
   });
   return {
     items,

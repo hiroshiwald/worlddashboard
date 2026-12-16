@@ -10,7 +10,7 @@ const wrapper = ({ children }: { children: ReactNode }) => <SnapshotProvider>{ch
 const candidate = { nameNorm: "cyan", name: "Cyan", typeHint: "company", firstSeenAt: "2026-11-16T08:00:00.000Z", mentionCount: 3 };
 const item = (id: string, over: object = {}) => ({
   id, title: `T${id}`, link: "https://x.test", sourceName: "S", sourceCategory: "news",
-  firstSeenAt: "2026-11-16T11:00:00.000Z", publishedAt: null, entities: [], candidates: [candidate], ...over,
+  firstSeenAt: "2026-11-16T11:00:00.000Z", publishedAt: null, namesPending: false, entities: [], candidates: [candidate], ...over,
 });
 
 function stubFetch(handler: (url: string, init?: RequestInit) => { status?: number; body: unknown }) {

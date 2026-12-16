@@ -28,10 +28,11 @@ function article(over: Partial<FeedArticle> = {}): FeedArticle {
     firstSeenAt: "2026-11-16T11:00:00.000Z",
     publishedAt: null,
     titleEn: null,
+    namesPending: false,
     entities: [
-      { id: "1", name: "Acme", type: "company", status: "tracked", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },
-      { id: "2", name: "Bolt", type: "company", status: "candidate", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },
-      { id: "3", name: "Zed", type: "person", status: "dismissed", role: "famous", firstSeenAt: "2026-01-01T00:00:00.000Z" },
+      { id: "1", name: "Acme", type: "company", status: "tracked", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
+      { id: "2", name: "Bolt", type: "company", status: "candidate", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
+      { id: "3", name: "Zed", type: "person", status: "dismissed", role: "famous", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
     ],
     candidates: [{ nameNorm: "cyan", name: "Cyan", typeHint: "company", firstSeenAt: "2026-11-16T08:00:00.000Z", mentionCount: 3 }],
     ...over,
@@ -141,5 +142,16 @@ describe("headline", () => {
 
   it("strips the publisher suffix when there is no translation", () => {
     expect(headline(article({ title: "Iran attacks - Wire", titleEn: null }))).toEqual({ text: "Iran attacks", original: null });
+  });
+
+  it("is no translation when title_en repeats an English title", () => {
+    const title = "I tried OpenAI\u2019s Skydive agent \u2013 it\u2019s fast - ZDNET";
+    const titleEn = "I tried OpenAI's Skydive agent - it's fast";
+    expect(headline(article({ title, titleEn }))).toEqual({ text: "I tried OpenAI\u2019s Skydive agent \u2013 it\u2019s fast", original: null });
+  });
+
+  it("is no translation when title_en repeats a title whose suffix is not stripped", () => {
+    const title = "Nissan cuts time | NHK WORLD-JAPAN News";
+    expect(headline(article({ title, titleEn: title }))).toEqual({ text: title, original: null });
   });
 });

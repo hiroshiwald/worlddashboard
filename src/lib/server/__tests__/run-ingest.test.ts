@@ -20,6 +20,7 @@ vi.mock("@/lib/server/feed-repair", async (importOriginal) => ({
   loadFeedRepairs: vi.fn(),
 }));
 vi.mock("@/lib/ai/tagging", () => ({ tagUntaggedArticles: vi.fn() }));
+vi.mock("@/lib/server/page-excerpt", () => ({ fillPageExcerpts: vi.fn() }));
 
 const { fetchAllFeeds } = await import("@/lib/feed-fetcher");
 const { getSql } = await import("@/lib/server/db");
@@ -33,6 +34,7 @@ const { wakeSnoozed } = await import("@/lib/server/names");
 const { recordFeedChecks } = await import("@/lib/server/feed-status");
 const { loadFeedRepairs } = await import("@/lib/server/feed-repair");
 const { tagUntaggedArticles } = await import("@/lib/ai/tagging");
+const { fillPageExcerpts } = await import("@/lib/server/page-excerpt");
 const { runIngest } = await import("../run-ingest");
 
 const FAKE_SETTINGS = { surprise_k: 3, dismiss_cooldown_hours: 72, brief_max_blocks: 10, warmup_days: 7, llm_monthly_budget_usd: 5, activity_paused: 0, activity_paused_since: 0 };
@@ -44,7 +46,7 @@ const ENTITY_STATS = {
     batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes: null },
     failureReasons: {},
   },
-  entities: { autoAccepted: 0 }, relations: { written: 0 }, backfill: { submitted: 0, remaining: 0 },
+  entities: { autoAccepted: 0, trackedViaMaker: 0 }, relations: { written: 0 }, backfill: { submitted: 0, remaining: 0 },
 };
 
 beforeEach(() => {
@@ -63,6 +65,30 @@ beforeEach(() => {
   vi.mocked(recordFeedChecks).mockReset().mockResolvedValue(0);
   vi.mocked(loadFeedRepairs).mockReset().mockResolvedValue(new Map());
   vi.mocked(tagUntaggedArticles).mockReset().mockResolvedValue(0);
+  vi.mocked(fillPageExcerpts).mockReset().mockResolvedValue({ read: 0, failed: 0 });
+});
+
+describe("runIngest: read-excerpts stage", () => {
+  it("reads post openings after the articles are written and before names are extracted", async () => {
+    const order: string[] = [];
+    vi.mocked(persistArticles).mockImplementation(async () => { order.push("persist"); return { inserted: 0, duplicates: 0 }; });
+    vi.mocked(fillPageExcerpts).mockImplementation(async () => { order.push("excerpts"); return { read: 2, failed: 1 }; });
+    vi.mocked(processNewArticles).mockImplementation(async () => { order.push("entities"); return ENTITY_STATS; });
+    const result = await runIngest();
+    expect(order).toEqual(["persist", "excerpts", "entities"]);
+    expect(result.body.excerpts).toEqual({ read: 2, failed: 1 });
+  });
+
+  it("a failure logs loudly and does not abort the run", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(fillPageExcerpts).mockRejectedValue(new Error('column "page_excerpt" does not exist'));
+    const result = await runIngest();
+    expect(result.status).toBe(200);
+    expect(result.body.excerpts).toBeNull();
+    expect(processNewArticles).toHaveBeenCalled();
+    expect(error.mock.calls[0][0]).toMatch(/read-excerpts/);
+    error.mockRestore();
+  });
 });
 
 describe("runIngest: tag-ai stage", () => {
