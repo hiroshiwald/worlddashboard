@@ -118,6 +118,7 @@ describe("row shaping", () => {
       firstSeenAt: ISO,
       publishedAt: null,
       titleEn: null,
+      namesPending: false,
       entities: [
         { id: "3", name: "Fictional Corp", type: "organization", status: "tracked", role: "famous", firstSeenAt: ISO },
       ],

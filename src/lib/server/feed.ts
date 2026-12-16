@@ -5,6 +5,7 @@ import { buildMergeGroups, type MergeEntity } from "../soft-merge";
 import { buildCandidateMatcher, carriesOwnName, foldText, isCleanName, isMatchableName, keepLongest, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
 import { sourceActor } from "../source-actor";
+import { LOOKBACK_HOURS } from "./entity-ingest";
 
 export class FeedParamError extends Error {}
 
@@ -36,6 +37,9 @@ export interface FeedArticle {
   firstSeenAt: string;
   publishedAt: string | null;
   titleEn: string | null;
+  /** True while ingest has not yet extracted names from this row's head and
+   * still will (it arrived inside the extraction lookback window). */
+  namesPending: boolean;
   entities: FeedEntity[];
   candidates: FeedCandidate[];
 }
@@ -151,7 +155,7 @@ export function toFeedEntity(row: SqlRow, role: EntityRole): FeedEntity {
   };
 }
 
-export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: FeedCandidate[] = []): FeedArticle {
+export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: FeedCandidate[] = [], namesPending = false): FeedArticle {
   return {
     id: String(row.id),
     title: String(row.title),
@@ -161,6 +165,7 @@ export function toFeedArticle(row: SqlRow, entities: FeedEntity[], candidates: F
     firstSeenAt: toIso(row.first_seen_at),
     publishedAt: row.published_at == null ? null : toIso(row.published_at),
     titleEn: row.title_en == null ? null : String(row.title_en),
+    namesPending,
     entities,
     candidates,
   };
@@ -416,6 +421,18 @@ async function loadLinkedCandidates(sql: Sql, articleIds: string[]): Promise<Sql
     ORDER BY a.id, c.mention_count DESC, c.name_norm`;
 }
 
+/** Page rows whose head (the row itself, or its duplicate group's head) has
+ * no extraction yet and is young enough for ingest to still select it. */
+async function loadPendingIds(sql: Sql, articleIds: string[]): Promise<Set<string>> {
+  if (articleIds.length === 0) return new Set();
+  const rows = await sql`SELECT a.id FROM articles a
+    JOIN articles h ON h.id = COALESCE(a.dup_group_id, a.id)
+    WHERE a.id = ANY(${articleIds}::bigint[])
+      AND h.entities_processed_at IS NULL
+      AND h.first_seen_at >= now() - make_interval(hours => ${LOOKBACK_HOURS}::int)`;
+  return new Set(rows.map((row) => String(row.id)));
+}
+
 async function loadRoles(sql: Sql, entityRows: SqlRow[]): Promise<Map<string, EntityRole>> {
   const distinct = new Map<string, SqlRow>();
   for (const row of entityRows) distinct.set(String(row.entity_id), row);
@@ -503,11 +520,16 @@ export async function loadFeed(sql: Sql, params: FeedParams): Promise<FeedRespon
   const [rows, lastIngest] = await Promise.all([loadArticlePage(sql, params), getLastIngestAt(sql)]);
   const { pageRows, nextCursor } = paginate(rows, params);
   const ids = pageRows.map((row) => String(row.id));
-  const [byArticle, candidateRows] = await Promise.all([buildArticleEntities(sql, pageRows), loadLinkedCandidates(sql, ids)]);
+  const [byArticle, candidateRows, pendingIds] = await Promise.all([
+    buildArticleEntities(sql, pageRows),
+    loadLinkedCandidates(sql, ids),
+    loadPendingIds(sql, ids),
+  ]);
   const linked = groupByArticle(candidateRows);
   const items = pageRows.map((row) => {
-    const entities = byArticle.get(String(row.id)) ?? [];
-    return toFeedArticle(row, entities, articleCandidates(row, entities, linked.get(String(row.id)) ?? []));
+    const id = String(row.id);
+    const entities = byArticle.get(id) ?? [];
+    return toFeedArticle(row, entities, articleCandidates(row, entities, linked.get(id) ?? []), pendingIds.has(id));
   });
   return {
     items,

@@ -108,6 +108,7 @@ export default function FeedRow({ article, h }: { article: FeedArticle; h: RowHa
         {rows.map((row, i) => (
           <EntityLine key={row.key} row={row} index={i} h={h} />
         ))}
+        {article.namesPending && <li className={`text-xs ${muted(h.dark)}`}>Finding names…</li>}
       </ol>
     </article>
   );

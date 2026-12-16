@@ -53,6 +53,7 @@ function assertArticle(raw: unknown): FeedArticle {
     typeof raw.title === "string" &&
     typeof raw.link === "string" &&
     typeof raw.firstSeenAt === "string" &&
+    typeof raw.namesPending === "boolean" &&
     Array.isArray(raw.entities) &&
     Array.isArray(raw.candidates);
   if (!ok) throw new Error("feed: item has an unexpected shape");

@@ -28,6 +28,7 @@ function article(over: Partial<FeedArticle> = {}): FeedArticle {
     firstSeenAt: "2026-11-16T11:00:00.000Z",
     publishedAt: null,
     titleEn: null,
+    namesPending: false,
     entities: [
       { id: "1", name: "Acme", type: "company", status: "tracked", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },
       { id: "2", name: "Bolt", type: "company", status: "candidate", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },

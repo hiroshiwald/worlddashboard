@@ -87,4 +87,23 @@ describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
     expect(tags.get(ids.unlinked)).toEqual([]);
     expect(tags.get(ids.junk)).toEqual(["In The"]);
   });
+
+  async function pendingById(): Promise<Map<number, boolean>> {
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    return new Map(feed.items.map((a) => [Number(a.id), a.namesPending]));
+  }
+
+  it("marks a row as finding names until its head is read", async () => {
+    let pending = await pendingById();
+    expect([pending.get(ids.head), pending.get(ids.member), pending.get(ids.unlinked)]).toEqual([true, true, true]);
+    await sql!`UPDATE articles SET entities_processed_at = now() WHERE id = ${ids.head}`;
+    pending = await pendingById();
+    expect([pending.get(ids.head), pending.get(ids.member), pending.get(ids.unlinked)]).toEqual([false, false, true]);
+  });
+
+  it("does not mark a row that is too old for extraction", async () => {
+    await sql!`UPDATE articles SET first_seen_at = now() - interval '7 hours' WHERE id = ${ids.unlinked}`;
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    expect(feed.items.find((a) => Number(a.id) === ids.unlinked)?.namesPending).toBe(false);
+  });
 });

@@ -20,7 +20,9 @@ import { levelColumns } from "./names";
 import { OTHER_TOPIC } from "../topic-membership";
 import { BACKFILL_FROM, BACKFILL_TO, BACKFILL_MAX_PER_RUN, selectBackfillRows, countBackfillRemaining, markBackfillAttempted } from "./backfill";
 
-const LOOKBACK_HOURS = 6;
+/** Heads older than this are never selected for extraction. Exported for
+ * the Newsfeed's "Finding names" marker (feed.ts). */
+export const LOOKBACK_HOURS = 6;
 const MAX_CANDIDATE_SOURCES = 10;
 const MAX_SAMPLE_TITLES = 3;
 const MAX_CONTEXTS = 3;
