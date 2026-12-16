@@ -1,5 +1,5 @@
 import type { Sql, SqlRow } from "./db";
-import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
+import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, extendVersionedNames, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
 import { sourceActor } from "../source-actor";
 import {
@@ -580,14 +580,15 @@ function applyBatchResults(
         return;
       }
       try {
-        candidatesByArticle.set(id, mergeLlmWithDictionary(llmCandidates, head.title, head.summary));
+        const named = extendVersionedNames(llmCandidates, head.title);
+        candidatesByArticle.set(id, mergeLlmWithDictionary(named.candidates, head.title, head.summary));
         llmUsed += 1;
         const topic = chunkResult?.topics.get(j);
         if (topic) topicByArticle.set(id, topic);
         const titleEn = chunkResult?.titlesEn.get(j);
         if (titleEn) titleEnByArticle.set(id, titleEn);
         const relations = chunkResult?.relations.get(j);
-        if (relations && relations.length > 0) relationsByArticle.set(id, relations);
+        if (relations && relations.length > 0) relationsByArticle.set(id, renameRelations(relations, named.renamed));
       } catch (err) {
         logArticleFailure(id, err);
         candidatesByArticle.set(id, null);
@@ -595,6 +596,13 @@ function applyBatchResults(
     });
   }
   return llmUsed;
+}
+
+/** Pure. Points the article's relations at names that extendVersionedNames grew. */
+export function renameRelations(relations: ExtractedRelation[], renamed: Map<string, string>): ExtractedRelation[] {
+  if (renamed.size === 0) return relations;
+  const rename = (name: string): string => renamed.get(normalizeName(name)) ?? name;
+  return relations.map((r) => ({ ...r, source: rename(r.source), target: rename(r.target) }));
 }
 
 // Whole-batch heuristic fallback: no-key, abandoned-timeout, or a

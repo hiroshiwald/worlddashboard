@@ -151,6 +151,56 @@ export function extractDictionaryOnlyCandidates(title: string, summary: string):
   return Array.from(map.values());
 }
 
+const VERSIONED_TYPES = new Set<TypeHint>(["product", "technology"]);
+// One word after a name: a capitalized word or a number, ending at a word end.
+const NEXT_WORD = /^ (\p{Lu}[\p{L}\p{N}.-]*|\p{N}[\p{N}.]*)(?![\p{L}\p{N}])/u;
+const MAX_ADDED_WORDS = 3;
+const YEAR = /^(?:19|20)\d\d$/;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isVersionWord(word: string): boolean {
+  return /\p{N}/u.test(word) && !YEAR.test(word);
+}
+
+/** Pure. The name as the title continues it: "Gemini" in "Gemini Decision 2:
+ * A frontier model" gives "Gemini Decision 2". Only capitalized words and
+ * numbers count, and the added words must end in a version number, so
+ * "Gemini Mac users" keeps "Gemini" and a year does not count. */
+export function versionedName(name: string, title: string): string {
+  const found = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}`, "u").exec(title);
+  if (found === null) return name;
+  let rest = title.slice(found.index + name.length);
+  const added: string[] = [];
+  for (let i = 0; i < MAX_ADDED_WORDS; i++) {
+    const next = NEXT_WORD.exec(rest);
+    if (next === null) break;
+    added.push(next[1].replace(/\.$/, ""));
+    rest = rest.slice(next[0].length);
+  }
+  while (added.length > 0 && !isVersionWord(added[added.length - 1])) added.pop();
+  if (added.length === 0) return name;
+  return `${name} ${added.join(" ")}`;
+}
+
+/** Pure. versionedName on the LLM's product and technology names. A grown
+ * name drops the family's Wikipedia title and prominence: "Gemini Decision 2"
+ * is not the "Gemini (language model)" article. renamed maps each old norm
+ * to its new name, for the article's relations. */
+export function extendVersionedNames(candidates: Candidate[], title: string): { candidates: Candidate[]; renamed: Map<string, string> } {
+  const renamed = new Map<string, string>();
+  const grown = candidates.map((c): Candidate => {
+    if (c.layer !== "llm" || !VERSIONED_TYPES.has(c.typeHint)) return c;
+    const display = versionedName(c.display, title);
+    if (display === c.display) return c;
+    renamed.set(c.norm, display);
+    return { display, norm: normalizeName(display), typeHint: c.typeHint, layer: c.layer, ...(c.roleContext ? { roleContext: c.roleContext } : {}) };
+  });
+  return { candidates: grown, renamed };
+}
+
 /** Adds a first-party source's actor (source-actor.ts) at dictionary trust:
  * a curated name, linked to every article of its source. When the text
  * already names it, that candidate keeps its type and only moves to the

@@ -9,6 +9,7 @@ import {
   dedupeMentions,
   chunkArticles,
   countableMentions,
+  renameRelations,
 } from "../entity-ingest";
 import { isLlmConfigured, submitBatch, pollBatch, fetchBatchResults } from "../llm-extract";
 import type { Sql, SqlRow } from "../db";
@@ -999,6 +1000,57 @@ describe("pending batch: ended", () => {
     const markCall = calls[calls.length - 1];
     expect(markCall.query).toContain("entities_processed_at = now()");
     expect(markCall.values[0]).toEqual([1]); // id 2 never appears anywhere
+  });
+});
+
+describe("pending batch: versioned product names", () => {
+  const heads = [
+    { id: "1", title: "Gemini Decision 2: A frontier decision model", summary: "", published_at: "2026-07-15T09:00:00Z", first_seen_at: "2026-07-15T09:00:00Z", source_name: "Source A" },
+  ];
+
+  beforeEach(() => {
+    vi.mocked(isLlmConfigured).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.mocked(isLlmConfigured).mockReturnValue(false);
+    vi.mocked(pollBatch).mockReset();
+    vi.mocked(fetchBatchResults).mockReset();
+  });
+
+  it("stores the name with the version the title gives it", async () => {
+    vi.mocked(pollBatch).mockResolvedValue({ status: "ended", resultsUrl: "https://x/results" });
+    vi.mocked(fetchBatchResults).mockResolvedValue({
+      byChunk: new Map([[0, {
+        candidates: new Map([[0, [{ display: "Gemini", norm: "gemini", typeHint: "technology" as const, layer: "llm" as const, prominence: "known" as const }]]]),
+        relations: new Map(),
+        topics: new Map([[0, "AI"]]),
+        titlesEn: new Map(),
+      }]]),
+      chunkFailures: new Map(),
+      inputTokens: 1000,
+      outputTokens: 500,
+    });
+    const { sql, calls } = makeMockSql((call) => {
+      if (call.query.includes("FROM llm_batches")) return [{ batch_id: "batch_1", submitted_at: new Date().toISOString(), article_ids: ["1"] }];
+      if (call.query.includes("FROM articles a") && !call.query.includes("dup_group_id")) return heads;
+      return [];
+    });
+
+    await processNewArticles(sql);
+
+    const payload = JSON.parse(findCall(calls, "INSERT INTO entity_candidates")!.values[0] as string) as { name_norm: string }[];
+    expect(payload.map((p) => p.name_norm)).toEqual(["gemini decision 2"]);
+  });
+});
+
+describe("renameRelations", () => {
+  it("points relations at the grown names and leaves the rest", () => {
+    const relations = [{ source: "Gemini", target: "Google DeepMind", relation: "other" as const }];
+    expect(renameRelations(relations, new Map([["gemini", "Gemini Decision 2"]]))).toEqual([
+      { source: "Gemini Decision 2", target: "Google DeepMind", relation: "other" },
+    ]);
+    expect(renameRelations(relations, new Map())).toBe(relations);
   });
 });
 
