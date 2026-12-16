@@ -663,6 +663,19 @@ describe("no pending batch, LLM configured: submitting a new batch", () => {
     expect(insertBatchCall!.values).toEqual(["batch_1", expect.any(String), [1]]);
   });
 
+  it("sends a post's stored opening text to the batch with its title", async () => {
+    vi.mocked(submitBatch).mockResolvedValue({ ok: true, batchId: "batch_1" });
+    const { sql } = makeMockSql(withNoPendingBatch((call) => {
+      if (call.query.includes("FROM articles a")) return [{ ...headRow, page_excerpt: "A Blog post by IBM Research. We present RAD-TFM." }, { ...headRow, id: "2" }];
+      return [];
+    }));
+
+    await processNewArticles(sql);
+
+    const chunks = vi.mocked(submitBatch).mock.lastCall![2];
+    expect(chunks[0].map((a) => a.excerpt)).toEqual(["A Blog post by IBM Research. We present RAD-TFM.", ""]);
+  });
+
   it("falls back to heuristic extraction this tick on a submit failure, tallying the reason", async () => {
     vi.mocked(submitBatch).mockResolvedValue({ ok: false, reason: "submit_http_529" });
     const russiaHead = { ...headRow, title: "Russia announces new policy." };

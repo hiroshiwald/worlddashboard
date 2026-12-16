@@ -17,3 +17,28 @@ for (const source of sourcesData as Record<string, unknown>[]) {
 export function sourceActor(sourceName: string): string | null {
   return ACTOR_BY_SOURCE.get(sourceName) ?? null;
 }
+
+// The Hugging Face Blog also hosts posts by other organizations, at
+// /blog/<org>/<slug> (IBM Research, NVIDIA, Amazon). Its own posts are at
+// /blog/<slug> or /blog/huggingface/<slug>.
+const GUEST_POST = /^\/blog\/([^/]+)\/[^/]+/;
+
+function isGuestPost(link: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    return false;
+  }
+  if (url.hostname !== "huggingface.co") return false;
+  const match = GUEST_POST.exec(url.pathname);
+  if (match === null) return false;
+  return match[1].toLowerCase() !== "huggingface";
+}
+
+/** The source's actor for one article: null for a guest post, whose author
+ * the LLM reads from the post itself. */
+export function articleActor(sourceName: string, link: string): string | null {
+  if (isGuestPost(link)) return null;
+  return sourceActor(sourceName);
+}

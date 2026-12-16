@@ -1,7 +1,7 @@
 import type { Sql, SqlRow } from "./db";
 import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, extendVersionedNames, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
-import { sourceActor } from "../source-actor";
+import { articleActor } from "../source-actor";
 import {
   isLlmConfigured,
   submitBatch,
@@ -90,6 +90,10 @@ interface HeadArticle {
   id: number;
   title: string;
   summary: string;
+  /** Opening text of a first-party post whose feed sent no summary
+   * (page-excerpt.ts); "" when none. Read by the LLM only. */
+  excerpt: string;
+  link: string;
   effectiveAt: Date;
   arrivalAt: Date;
   sourceName: string;
@@ -103,6 +107,8 @@ function parseHeadRow(row: SqlRow): HeadArticle {
     id: Number(row.id),
     title: String(row.title),
     summary: row.summary != null ? String(row.summary) : "",
+    excerpt: row.page_excerpt != null ? String(row.page_excerpt) : "",
+    link: String(row.link),
     effectiveAt: toDate(row.published_at ?? row.first_seen_at),
     arrivalAt: toDate(row.first_seen_at),
     sourceName: String(row.source_name),
@@ -122,7 +128,7 @@ function parseHeadRow(row: SqlRow): HeadArticle {
 // selection (they're already spoken for) — see resolvePendingBatchStage.
 async function selectUnprocessedHeads(sql: Sql, excludeIds: number[] = []): Promise<HeadArticle[]> {
   const rows = await sql`
-    SELECT a.id, a.title, a.summary, a.published_at, a.first_seen_at, a.source_name
+    SELECT a.id, a.title, a.summary, a.page_excerpt, a.link, a.published_at, a.first_seen_at, a.source_name
     FROM articles a
     WHERE a.dup_group_id IS NULL
       AND a.first_seen_at >= now() - make_interval(hours => ${LOOKBACK_HOURS}::int)
@@ -141,7 +147,7 @@ async function loadHeadsByIds(sql: Sql, ids: number[]): Promise<Map<number, Head
   // backfill.ts) load even when processed; their counts are guarded in
   // processNewArticles via countableMentions.
   const rows = await sql`
-    SELECT a.id, a.title, a.summary, a.published_at, a.first_seen_at, a.source_name, a.entities_processed_at
+    SELECT a.id, a.title, a.summary, a.page_excerpt, a.link, a.published_at, a.first_seen_at, a.source_name, a.entities_processed_at
     FROM articles a
     WHERE a.id = ANY(${ids}::bigint[])
       AND (a.entities_processed_at IS NULL
@@ -390,7 +396,7 @@ function processArticle(
 ): boolean {
   try {
     const sentiment = scoreSentiment(`${article.title} ${article.summary}`);
-    const withActor = addActorCandidate(candidates, sourceActor(article.sourceName));
+    const withActor = addActorCandidate(candidates, articleActor(article.sourceName, article.link));
     const classifications = withActor.map((c) => classifyCandidate(c, article, sentiment, registry));
     const resolvedNames = collectResolvedNames(classifications);
 
@@ -704,7 +710,7 @@ async function submitNewBatchStage(
   if (batchHeads.length === 0) return { headById, candidatesByArticle: new Map(), submittedArticles: 0, backfillSubmitted: 0 };
 
   const settings = await getSettings(sql);
-  const chunks = chunkArticles(batchHeads, MAX_BATCH_SIZE).map((chunk) => chunk.map((a, j) => ({ index: j, title: a.title, summary: a.summary })));
+  const chunks = chunkArticles(batchHeads, MAX_BATCH_SIZE).map((chunk) => chunk.map((a, j) => ({ index: j, title: a.title, summary: a.summary, excerpt: a.excerpt })));
   const submitResult = await submitBatch(sql, settings.llm_monthly_budget_usd, chunks, await loadTopicLabels(sql));
   if (!submitResult.ok) {
     tally(submitResult.reason, submitResult.sample);

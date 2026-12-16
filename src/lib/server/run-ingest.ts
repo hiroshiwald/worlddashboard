@@ -12,6 +12,7 @@ import { wakeSnoozed } from "@/lib/server/names";
 import { recordFeedChecks } from "@/lib/server/feed-status";
 import { applyFeedRepairs, loadFeedRepairs } from "@/lib/server/feed-repair";
 import { tagUntaggedArticles } from "@/lib/ai/tagging";
+import { fillPageExcerpts } from "@/lib/server/page-excerpt";
 import type { FeedDiagnostic } from "@/lib/types";
 
 const ingestCache = new Map<string, CacheEntry>();
@@ -119,6 +120,18 @@ async function tagArticlesStage(sql: Sql): Promise<number | null> {
   }
 }
 
+// Non-fatal: without the opening text the LLM reads the title only, as it
+// did before this stage existed. Runs before process-entities so this run's
+// new posts carry their text into the batch.
+async function readExcerptsStage(sql: Sql): Promise<{ read: number; failed: number } | null> {
+  try {
+    return await fillPageExcerpts(sql);
+  } catch (err) {
+    console.error('[ingest] stage "read-excerpts" failed (non-fatal, continuing)', err);
+    return null;
+  }
+}
+
 export interface IngestResult {
   status: number;
   body: Record<string, unknown>;
@@ -170,6 +183,7 @@ export async function runIngest(): Promise<IngestResult> {
     counts.aiTagged = await tagArticlesStage(sql);
 
     const retentionResult = await runStage("sweep-retention", () => sweepRetention(sql));
+    counts.excerpts = await readExcerptsStage(sql);
     const entityStats = await runStage("process-entities", () => processNewArticles(sql));
     counts.entities = entityStats;
     counts.llm = entityStats.llm;

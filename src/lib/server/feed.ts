@@ -4,7 +4,7 @@ import { getLastIngestAt } from "./tick";
 import { buildMergeGroups, type MergeEntity } from "../soft-merge";
 import { buildCandidateMatcher, carriesOwnName, foldText, isCleanName, isMatchableName, keepLongest, matchKey, publisherSuffix, stripPublisherSuffix, type CandidateMatcher } from "../candidate-match";
 import { parseScope, type Scope } from "../ai/scope";
-import { sourceActor } from "../source-actor";
+import { articleActor } from "../source-actor";
 import { LOOKBACK_HOURS } from "./entity-ingest";
 
 export class FeedParamError extends Error {}
@@ -302,7 +302,7 @@ export function indexTrackedNames(entityRows: SqlRow[]): Map<string, SqlRow> {
 /** Pure. The tracked entity named like the row's first-party actor
  * (source-actor.ts), which the title need not name; none for a news outlet. */
 export function matchActorEntity(row: SqlRow, byName: Map<string, SqlRow>): SqlRow[] {
-  const actor = sourceActor(String(row.source_name));
+  const actor = articleActor(String(row.source_name), String(row.link));
   if (actor === null) return [];
   const found = byName.get(foldText(actor));
   if (found === undefined) return [];

@@ -73,6 +73,8 @@ export interface ArticleInput {
   index: number;
   title: string;
   summary: string;
+  /** Opening text of the post when its feed sent no summary; "" when none. */
+  excerpt: string;
 }
 
 export function isLlmConfigured(): boolean {
@@ -161,8 +163,14 @@ function truncateSummary(summary: string): string {
   return summary.length > MAX_SUMMARY_CHARS ? summary.slice(0, MAX_SUMMARY_CHARS) : summary;
 }
 
+function articleLine(a: ArticleInput): string {
+  const parts = [truncateSummary(a.summary)];
+  if (a.excerpt !== "") parts.push(`Article opening: ${a.excerpt}`);
+  return `[${a.index}] ${a.title} — ${parts.filter((p) => p !== "").join(" ")}`;
+}
+
 function buildUserMessage(articles: ArticleInput[]): string {
-  return articles.map((a) => `[${a.index}] ${a.title} — ${truncateSummary(a.summary)}`).join("\n");
+  return articles.map(articleLine).join("\n");
 }
 
 function buildRequestParams(articles: ArticleInput[], topicLabels: string[]): Record<string, unknown> {

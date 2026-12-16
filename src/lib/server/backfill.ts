@@ -27,7 +27,7 @@ export function estimateBackfillUsd(articles: number): number {
 export async function selectBackfillRows(sql: Sql, limit: number, excludeIds: number[]): Promise<SqlRow[]> {
   if (limit <= 0) return [];
   return sql`
-    SELECT bf.id, bf.title, bf.summary, bf.published_at, bf.first_seen_at, bf.source_name, bf.entities_processed_at
+    SELECT bf.id, bf.title, bf.summary, bf.page_excerpt, bf.link, bf.published_at, bf.first_seen_at, bf.source_name, bf.entities_processed_at
     FROM articles bf
     WHERE bf.dup_group_id IS NULL
       AND bf.topic IS NULL
