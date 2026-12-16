@@ -20,8 +20,10 @@ export function sourceActor(sourceName: string): string | null {
 
 // The Hugging Face Blog also hosts posts by other organizations, at
 // /blog/<org>/<slug> (IBM Research, NVIDIA, Amazon). Its own posts are at
-// /blog/<slug> or /blog/huggingface/<slug>.
+// /blog/<slug> or /blog/huggingface/<slug>, and translations at
+// /blog/<language>/<slug> (zh).
 const GUEST_POST = /^\/blog\/([^/]+)\/[^/]+/;
+const LANGUAGE = /^[a-z]{2}(?:-[a-z]{2})?$/;
 
 function isGuestPost(link: string): boolean {
   let url: URL;
@@ -33,7 +35,8 @@ function isGuestPost(link: string): boolean {
   if (url.hostname !== "huggingface.co") return false;
   const match = GUEST_POST.exec(url.pathname);
   if (match === null) return false;
-  return match[1].toLowerCase() !== "huggingface";
+  const org = match[1].toLowerCase();
+  return org !== "huggingface" && !LANGUAGE.test(org);
 }
 
 /** The source's actor for one article: null for a guest post, whose author

@@ -9,6 +9,8 @@ import { LOOKBACK_HOURS } from "./entity-ingest";
 // ("RAD-TFM", "IBM Research"), so the LLM reads the opening of the post.
 
 export const MAX_EXCERPT_CHARS = 1500;
+// The opening is near the top; a cap also bounds the regex work on a huge page.
+const MAX_PAGE_CHARS = 500_000;
 export const MAX_PAGES_PER_RUN = 8;
 const FETCH_TIMEOUT_MS = 8000;
 const MIN_PARAGRAPH_CHARS = 40;
@@ -43,9 +45,9 @@ export function isOwnSiteLink(link: string, sourceName: string): boolean {
 function metaDescription(html: string): string {
   const tag = /<meta\b[^>]*(?:property|name)=["'](?:og:description|description)["'][^>]*>/i.exec(html);
   if (tag === null) return "";
-  const content = /\bcontent=["']([^"']*)["']/i.exec(tag[0]);
+  const content = /\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(tag[0]);
   if (content === null) return "";
-  return stripHtml(content[1]);
+  return stripHtml(content[1] ?? content[2]);
 }
 
 function paragraphs(html: string): string[] {
@@ -69,14 +71,17 @@ export function extractExcerpt(html: string): string {
   return cut.slice(0, lastSpace);
 }
 
-// fetch follows redirects: Google DeepMind Blog posts move to blog.google.
+// fetch follows redirects: Google DeepMind Blog posts move to blog.google,
+// so the final page may be on another host; it must still be https.
 async function fetchExcerpt(link: string): Promise<string> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(link, { signal: ac.signal, headers: { ...FETCH_HEADERS, Accept: "text/html" }, cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return extractExcerpt(await res.text());
+    if (res.url !== "" && !res.url.startsWith("https://")) throw new Error("redirect left https");
+    const html = await res.text();
+    return extractExcerpt(html.slice(0, MAX_PAGE_CHARS));
   } finally {
     clearTimeout(timer);
   }

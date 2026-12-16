@@ -19,6 +19,7 @@ describe("articleActor", () => {
     expect(articleActor("Hugging Face Blog", "https://huggingface.co/blog/rad-intro")).toBe("Hugging Face");
     expect(articleActor("Hugging Face Blog", "https://huggingface.co/blog/huggingface/recall-eval")).toBe("Hugging Face");
     expect(articleActor("OpenAI News", "https://openai.com/index/skydive")).toBe("OpenAI");
+    expect(articleActor("Hugging Face Blog", "https://huggingface.co/blog/zh/recall-eval")).toBe("Hugging Face");
   });
 
   it("is null for a post another organization wrote on the Hugging Face Blog", () => {

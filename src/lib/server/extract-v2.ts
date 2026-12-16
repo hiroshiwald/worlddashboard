@@ -165,10 +165,15 @@ function isVersionWord(word: string): boolean {
   return /\p{N}/u.test(word) && !YEAR.test(word);
 }
 
+// After a version, a phrase ends: title end, punctuation, or a lowercase word.
+const PHRASE_END = /^(?:\s*$|\s*[:,;!?|()\[\]–—-]|\s+\p{Ll})/u;
+
 /** Pure. The name as the title continues it: "Gemini" in "Gemini Decision 2:
  * A frontier model" gives "Gemini Decision 2". Only capitalized words and
- * numbers count, and the added words must end in a version number, so
- * "Gemini Mac users" keeps "Gemini" and a year does not count. */
+ * numbers count, and the added words end at the first version number, so
+ * "Gemini Mac users" keeps "Gemini" and a year does not count. Capitalized
+ * words before the number need the phrase to end after it: in title-case
+ * "ChatGPT Tops 800 Million Users" the number is a quantity. */
 export function versionedName(name: string, title: string): string {
   const found = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}`, "u").exec(title);
   if (found === null) return name;
@@ -176,12 +181,13 @@ export function versionedName(name: string, title: string): string {
   const added: string[] = [];
   for (let i = 0; i < MAX_ADDED_WORDS; i++) {
     const next = NEXT_WORD.exec(rest);
-    if (next === null) break;
+    if (next === null) return name;
     added.push(next[1].replace(/\.$/, ""));
     rest = rest.slice(next[0].length);
+    if (isVersionWord(added[added.length - 1])) break;
   }
-  while (added.length > 0 && !isVersionWord(added[added.length - 1])) added.pop();
-  if (added.length === 0) return name;
+  if (!isVersionWord(added[added.length - 1])) return name;
+  if (added.length > 1 && !PHRASE_END.test(rest)) return name;
   return `${name} ${added.join(" ")}`;
 }
 

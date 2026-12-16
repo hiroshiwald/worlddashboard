@@ -22,10 +22,10 @@ async function insertEntity(name: string, type: string, attention: string | null
   return Number(row.id);
 }
 
-async function insertCandidate(norm: string, display: string): Promise<void> {
+async function insertCandidate(norm: string, display: string, typeHint = "product"): Promise<void> {
   await sql!`
     INSERT INTO entity_candidates (name_norm, display_name, type_hint, first_seen_at, last_seen_at, mention_count, source_names, day_count, sample_titles)
-    VALUES (${norm}, ${display}, 'product', ${NOW}, ${NOW}, 1, '{}', 1, '{}')`;
+    VALUES (${norm}, ${display}, ${typeHint}, ${NOW}, ${NOW}, 1, '{}', 1, '{}')`;
 }
 
 async function entityByName(name: string) {
@@ -46,11 +46,14 @@ describe.skipIf(!TEST_DATABASE_URL)("trackMadeProducts (real Postgres)", () => {
     ids.ignored = await insertEntity("Codex Pro", "product", "ignore");
     ids.known = await insertEntity("Sora 3", "product");
     ids.country = await insertEntity("Skydive Country", "country");
+    ids.woken = await insertEntity("Atlas 2", "product");
+    await sql!`UPDATE entities SET snooze_at = ${NOW}, returned_at = ${NOW} WHERE id = ${ids.woken}`;
     await insertCandidate("skydive", "Skydive");
     await insertCandidate("rocket", "Rocket");
+    await insertCandidate("frontier", "Frontier", "company");
     const index = new Map([
       ["openai", ids.openai], ["acme ai", ids.acme], ["codex pro", ids.ignored],
-      ["sora 3", ids.known], ["skydive country", ids.country],
+      ["sora 3", ids.known], ["skydive country", ids.country], ["atlas 2", ids.woken],
     ]);
     result = await trackMadeProducts(sql!, [
       { productNorm: "skydive", makerNorm: "openai" },
@@ -60,6 +63,8 @@ describe.skipIf(!TEST_DATABASE_URL)("trackMadeProducts (real Postgres)", () => {
       { productNorm: "skydive country", makerNorm: "openai" },
       { productNorm: "rocket", makerNorm: "acme ai" },
       { productNorm: "missing", makerNorm: "openai" },
+      { productNorm: "atlas 2", makerNorm: "openai" },
+      { productNorm: "frontier", makerNorm: "openai" },
     ], index, NOW);
   });
 
@@ -86,6 +91,16 @@ describe.skipIf(!TEST_DATABASE_URL)("trackMadeProducts (real Postgres)", () => {
 
   it("never tracks a name that is not a product or technology", async () => {
     expect(await entityByName("Skydive Country")).toMatchObject({ attention: null, trackedVia: null });
+  });
+
+  it("never tracks a product whose snooze ended", async () => {
+    expect(await entityByName("Atlas 2")).toMatchObject({ attention: null, trackedVia: null });
+  });
+
+  it("leaves a candidate stored as another type in the review queue", async () => {
+    expect(await entityByName("Frontier")).toBeNull();
+    const kept = await sql!`SELECT 1 FROM entity_candidates WHERE name_norm = 'frontier'`;
+    expect(kept).toHaveLength(1);
   });
 
   it("does nothing for a maker the owner does not track", async () => {

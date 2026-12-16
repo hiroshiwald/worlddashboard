@@ -16,6 +16,11 @@ describe("extractExcerpt", () => {
     expect(extractExcerpt(`<meta name="description" content="Lyria 4 &amp; co-production">`)).toBe("Lyria 4 & co-production");
   });
 
+  it("keeps an apostrophe inside a double-quoted description, and the reverse", () => {
+    expect(extractExcerpt(`<meta property="og:description" content="OpenAI's agent Skydive books trips">`)).toBe("OpenAI's agent Skydive books trips");
+    expect(extractExcerpt(`<meta property='og:description' content='The "Skydive" agent'>`)).toBe('The "Skydive" agent');
+  });
+
   it("cuts at a word end near the cap", () => {
     const html = `<p>${`${LONG} `.repeat(40)}</p>`;
     const excerpt = extractExcerpt(html);

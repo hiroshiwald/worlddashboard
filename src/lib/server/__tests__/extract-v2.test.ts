@@ -300,8 +300,20 @@ describe("versionedName", () => {
     expect(versionedName("Gemini", "Google opens Computer Use to free Gemini Mac users")).toBe("Gemini");
   });
 
-  it("stops at the last number", () => {
+  it("stops at the first number", () => {
     expect(versionedName("Gemini", "Gemini 3 Pro launches")).toBe("Gemini 3");
+    expect(versionedName("Windows", "Windows 11 Gets 3 New Features")).toBe("Windows 11");
+    expect(versionedName("iPhone", "iPhone 17 Sales Rise 10 Percent")).toBe("iPhone 17");
+  });
+
+  it("does not take a quantity in a title-case headline for a version", () => {
+    expect(versionedName("ChatGPT", "ChatGPT Tops 800 Million Weekly Users")).toBe("ChatGPT");
+    expect(versionedName("Claude", "Claude Hits 1 Billion Messages")).toBe("Claude");
+  });
+
+  it("takes words before the number when the phrase ends after it", () => {
+    expect(versionedName("Gemini", "Gemini Decision 2 - The Verge")).toBe("Gemini Decision 2");
+    expect(versionedName("Gemini", "Meet Gemini Decision 2")).toBe("Gemini Decision 2");
   });
 
   it("does not count a year or a number glued to letters", () => {

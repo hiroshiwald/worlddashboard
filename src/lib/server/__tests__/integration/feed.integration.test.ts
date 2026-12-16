@@ -88,6 +88,11 @@ describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
     const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
     const head = feed.items.find((a) => Number(a.id) === ids.head);
     expect(head?.entities.map((e) => [e.name, e.trackedVia])).toEqual([["K3", "Maker Labs"]]);
+    await sql!`UPDATE entities SET attention = 'priority' WHERE canonical_name = 'K3'`;
+    const after = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    const row = after.items.find((a) => Number(a.id) === ids.head);
+    expect(row?.entities.map((e) => [e.name, e.trackedVia])).toEqual([["K3", null]]);
+    await sql!`UPDATE entities SET attention = 'watch' WHERE canonical_name = 'K3'`;
   });
 
   it("does not copy a name to another article whose text contains it", async () => {

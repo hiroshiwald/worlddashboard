@@ -12,6 +12,9 @@ import { articleActor } from "../source-actor";
 // once only: tracked_via stays after the owner stops tracking it.
 
 const MADE_TYPES = new Set(["product", "technology"]);
+// A post's actor makes only the products its title names: a technology in a
+// lab's title is often a general method ("Mixture of experts").
+const ACTOR_TYPES = new Set(["product"]);
 
 export interface MakerLink {
   productNorm: string;
@@ -48,7 +51,7 @@ export function findMakerLinks(title: string, candidates: Candidate[], relations
   for (const c of candidates) {
     if (c.layer !== "llm" || !MADE_TYPES.has(c.typeHint)) continue;
     let makerNorm = madeBy.get(c.norm) ?? "";
-    if (makerNorm === "" && actor !== null && inTitle(c.display, title)) makerNorm = normalizeName(actor);
+    if (makerNorm === "" && actor !== null && ACTOR_TYPES.has(c.typeHint) && inTitle(c.display, title)) makerNorm = normalizeName(actor);
     if (makerNorm === "" || makerNorm === c.norm) continue;
     links.push({ productNorm: c.norm, makerNorm });
   }
@@ -87,7 +90,7 @@ async function productEntity(sql: Sql, norm: string, index: Map<string, number>,
   const known = index.get(norm);
   if (known !== undefined) return { id: known, created: null };
   const candidate = await loadCandidate(sql, norm);
-  if (candidate === null) return null;
+  if (candidate === null || !MADE_TYPES.has(candidate.typeHint)) return null;
   const named = await entityNamed(sql, candidate.displayName);
   if (named !== null) return { id: named, created: null };
   const id = await decideCandidate(sql, candidate, null, now, false);
@@ -95,14 +98,14 @@ async function productEntity(sql: Sql, norm: string, index: Map<string, number>,
   return { id, created: { id, canonicalName: candidate.displayName } };
 }
 
-/** Sets watch and tracked_via on a product nobody set a level on. Returns 1
- * when it did. */
+/** Sets watch and tracked_via on a product nobody set a level on, now or
+ * before (a snooze that ended leaves snooze_at). Returns 1 when it did. */
 async function trackVia(sql: Sql, productId: number, makerId: number): Promise<number> {
   const cols = levelColumns("watch", null);
   const rows = await sql`
     UPDATE entities SET attention = 'watch', status = ${cols.status}, followed = ${cols.followed}, tracked_via = ${makerId}
     WHERE id = ${productId} AND type IN ('product', 'technology')
-      AND attention IS NULL AND tracked_via IS NULL AND merged_into IS NULL
+      AND attention IS NULL AND snooze_at IS NULL AND tracked_via IS NULL AND merged_into IS NULL
     RETURNING id`;
   return rows.length;
 }

@@ -20,6 +20,15 @@ describe("findMakerLinks", () => {
     expect(links).toEqual([{ productNorm: "skydive", makerNorm: "openai" }]);
   });
 
+  it("gives a technology no actor: a lab's title can name a general method", () => {
+    expect(findMakerLinks("Mixture of experts explained", [llm("Mixture of experts", "technology")], [], "Hugging Face")).toEqual([]);
+  });
+
+  it("links a technology to the maker the LLM names", () => {
+    const made: ExtractedRelation = { source: "RAD-TFM", target: "IBM Research", relation: "made_by" };
+    expect(findMakerLinks("RAD-TFM", [llm("RAD-TFM", "technology")], [made], null)).toEqual([{ productNorm: "rad-tfm", makerNorm: "ibm research" }]);
+  });
+
   it("gives no actor to a name only the post's opening holds", () => {
     expect(findMakerLinks("Our new agent", [llm("Claude")], [], "OpenAI")).toEqual([]);
   });
