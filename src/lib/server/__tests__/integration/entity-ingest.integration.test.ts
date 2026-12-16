@@ -208,7 +208,7 @@ describe.skipIf(!TEST_DATABASE_URL)("entity-ingest integration (real Postgres)",
         batch: { submittedArticles: 0, retrievedArticles: 0, pendingAgeMinutes: null },
         failureReasons: {},
       },
-      entities: { autoAccepted: 0 },
+      entities: { autoAccepted: 0, trackedViaMaker: 0 },
       relations: { written: 0 },
       backfill: { submitted: 0, remaining: 0 },
     });
