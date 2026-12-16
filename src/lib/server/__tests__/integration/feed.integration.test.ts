@@ -82,6 +82,14 @@ describe.skipIf(!TEST_DATABASE_URL)("feed name tags (real Postgres)", () => {
     expect(member?.entities.map((e) => [e.name, e.status])).toEqual([["K3", "tracked"]]);
   });
 
+  it("names the maker that made ingest track a product", async () => {
+    const [maker] = await sql!`INSERT INTO entities (canonical_name, type) VALUES ('Maker Labs', 'company') RETURNING id`;
+    await sql!`UPDATE entities SET tracked_via = ${maker.id} WHERE canonical_name = 'K3'`;
+    const feed = await loadFeed(sql!, { limit: 10, before: null, after: null, q: null, scope: "world" });
+    const head = feed.items.find((a) => Number(a.id) === ids.head);
+    expect(head?.entities.map((e) => [e.name, e.trackedVia])).toEqual([["K3", "Maker Labs"]]);
+  });
+
   it("does not copy a name to another article whose text contains it", async () => {
     const tags = await tagsById();
     expect(tags.get(ids.unlinked)).toEqual([]);

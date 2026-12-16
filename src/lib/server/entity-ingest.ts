@@ -2,6 +2,7 @@ import type { Sql, SqlRow } from "./db";
 import { extractCandidates, extractDictionaryOnlyCandidates, addCandidate, addActorCandidate, extendVersionedNames, normalizeName, isNameLikeAlias, Candidate, TypeHint } from "./extract-v2";
 import { scoreSentiment } from "../entity-extractor";
 import { articleActor } from "../source-actor";
+import { collectMakerLinks, trackMadeProducts } from "./maker-tracking";
 import {
   isLlmConfigured,
   submitBatch,
@@ -63,7 +64,9 @@ export interface EntityIngestStats {
   /** Famous-prominence LLM candidates inserted straight into entities
    * (status 'tracked') instead of the review queue — see classifyCandidate.
    * A subset of newEntities above, broken out for visibility. */
-  entities: { autoAccepted: number };
+  /** trackedViaMaker: new products ingest tracked because the owner
+   * tracks their maker (see maker-tracking.ts). */
+  entities: { autoAccepted: number; trackedViaMaker: number };
   relations: { written: number };
   /** One-off November catch-up (see backfill.ts): articles added to this
    * run's batch, and window heads still without a topic. */
@@ -1370,7 +1373,7 @@ function emptyEntityIngestStats(
       used: false, articles: 0, monthCostUsd: 0, batch, failureReasons,
       ...(errorSamples.length > 0 ? { errorSamples } : {}),
     },
-    entities: { autoAccepted: 0 },
+    entities: { autoAccepted: 0, trackedViaMaker: 0 },
     relations: { written: 0 },
     backfill: { submitted: 0, remaining: 0 },
   };
@@ -1416,7 +1419,12 @@ export async function processNewArticles(sql: Sql): Promise<EntityIngestStats> {
   await upsertEntityEdges(sql, rollupEntityEdges(counted));
   const candidatesTouched = await persistCandidates(sql, sightings);
   const relationIds = classified.processedArticleIds.filter((id) => !reprocessedIds.has(id));
-  const relationsWritten = await persistRelations(sql, registry.byName, insertedEntities, heads, relationIds, pending.relationsByArticle);
+  const relationHeads = relationIds.map((id) => headById.get(id)!);
+  const makerLinks = collectMakerLinks(relationHeads, candidatesByArticle, pending.relationsByArticle);
+  const index = buildRelationResolutionIndex(registry.byName, insertedEntities);
+  const made = await trackMadeProducts(sql, makerLinks, index, new Date());
+  const relationEntities = [...insertedEntities, ...made.created];
+  const relationsWritten = await persistRelations(sql, registry.byName, relationEntities, heads, relationIds, pending.relationsByArticle);
   // Marking processed is deliberately the LAST WRITE of a run: a crash
   // between the aggregate writes above and this UPDATE leaves this batch's
   // articles unmarked, so they retry next run — additive rollups (mentions,
@@ -1438,7 +1446,7 @@ export async function processNewArticles(sql: Sql): Promise<EntityIngestStats> {
       used: pending.llmUsed > 0, articles: pending.llmUsed, monthCostUsd, batch, failureReasons,
       ...(errorSamples.size > 0 ? { errorSamples: Array.from(errorSamples) } : {}),
     },
-    entities: { autoAccepted: autoAcceptedCount },
+    entities: { autoAccepted: autoAcceptedCount, trackedViaMaker: made.tracked },
     relations: { written: relationsWritten },
     backfill,
   };

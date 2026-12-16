@@ -120,7 +120,7 @@ describe("row shaping", () => {
       titleEn: null,
       namesPending: false,
       entities: [
-        { id: "3", name: "Fictional Corp", type: "organization", status: "tracked", role: "famous", firstSeenAt: ISO },
+        { id: "3", name: "Fictional Corp", type: "organization", status: "tracked", role: "famous", firstSeenAt: ISO, trackedVia: null },
       ],
       candidates: [],
     });
@@ -479,7 +479,7 @@ describe("loadFeed scope", () => {
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
       const text = strings.join("");
       if (/FROM articles WHERE/.test(text)) return [hfRow];
-      if (/FROM entities tn WHERE tn.status = 'tracked'/.test(text)) return [hf];
+      if (/WHERE tn.status = 'tracked'/.test(text)) return [hf];
       return [];
     });
     const result = await loadFeed(sql, { limit: 5, before: null, after: null, q: null, scope: "world" });

@@ -30,9 +30,9 @@ function article(over: Partial<FeedArticle> = {}): FeedArticle {
     titleEn: null,
     namesPending: false,
     entities: [
-      { id: "1", name: "Acme", type: "company", status: "tracked", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },
-      { id: "2", name: "Bolt", type: "company", status: "candidate", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z" },
-      { id: "3", name: "Zed", type: "person", status: "dismissed", role: "famous", firstSeenAt: "2026-01-01T00:00:00.000Z" },
+      { id: "1", name: "Acme", type: "company", status: "tracked", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
+      { id: "2", name: "Bolt", type: "company", status: "candidate", role: "satellite", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
+      { id: "3", name: "Zed", type: "person", status: "dismissed", role: "famous", firstSeenAt: "2026-01-01T00:00:00.000Z", trackedVia: null },
     ],
     candidates: [{ nameNorm: "cyan", name: "Cyan", typeHint: "company", firstSeenAt: "2026-11-16T08:00:00.000Z", mentionCount: 3 }],
     ...over,

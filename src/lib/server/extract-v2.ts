@@ -157,7 +157,7 @@ const NEXT_WORD = /^ (\p{Lu}[\p{L}\p{N}.-]*|\p{N}[\p{N}.]*)(?![\p{L}\p{N}])/u;
 const MAX_ADDED_WORDS = 3;
 const YEAR = /^(?:19|20)\d\d$/;
 
-function escapeRegExp(text: string): string {
+export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

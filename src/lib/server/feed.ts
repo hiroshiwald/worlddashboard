@@ -16,6 +16,8 @@ export interface FeedEntity {
   status: "candidate" | "tracked" | "dismissed";
   role: EntityRole;
   firstSeenAt: string;
+  /** The tracked maker that made ingest track this product (maker-tracking.ts). */
+  trackedVia: string | null;
 }
 
 /** An untracked name (entity_candidates row) that extraction found in this
@@ -152,6 +154,7 @@ export function toFeedEntity(row: SqlRow, role: EntityRole): FeedEntity {
     status: feedStatus(status, row.followed),
     role,
     firstSeenAt: toIso(row.entity_first_seen_at),
+    trackedVia: row.via_name == null ? null : String(row.via_name),
   };
 }
 
@@ -388,18 +391,19 @@ async function loadArticlePage(sql: Sql, params: FeedParams): Promise<SqlRow[]> 
 async function loadArticleEntities(sql: Sql, articleIds: string[]): Promise<SqlRow[]> {
   if (articleIds.length === 0) return [];
   return sql`SELECT a.id AS article_id, e.id AS entity_id, e.canonical_name, e.type, e.status, e.followed,
-      e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at
+      e.aliases, e.not_aliases, e.fame, e.wiki_title, e.first_seen_at AS entity_first_seen_at, v.canonical_name AS via_name
     FROM articles a
     JOIN article_entities ae ON ae.article_id IN (a.id, a.dup_group_id)
     JOIN entities e ON e.id = ae.entity_id
+    LEFT JOIN entities v ON v.id = e.tracked_via
     WHERE a.id = ANY(${articleIds}::bigint[])
     ORDER BY a.id, e.id`;
 }
 
 async function loadTrackedEntities(sql: Sql): Promise<SqlRow[]> {
   return sql`SELECT tn.id AS entity_id, tn.canonical_name, tn.type, tn.status, tn.followed, tn.aliases, tn.not_aliases, tn.fame, tn.wiki_title,
-      tn.first_seen_at AS entity_first_seen_at
-    FROM entities tn WHERE tn.status = 'tracked'`;
+      tn.first_seen_at AS entity_first_seen_at, v.canonical_name AS via_name
+    FROM entities tn LEFT JOIN entities v ON v.id = tn.tracked_via WHERE tn.status = 'tracked'`;
 }
 
 /** Names of entities the owner combined into a tracked entity, oldest first. */

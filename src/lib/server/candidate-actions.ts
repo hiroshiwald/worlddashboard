@@ -72,9 +72,11 @@ async function inlineFameCheck(sql: Sql, id: number, canonicalName: string): Pro
  * finds the entity that already has the name (an hourly ingest can create
  * it between page load and click), sets the level, moves the candidate's
  * article links to the entity and deletes the candidate. Returns the entity
- * id, or null when the insert conflicted and no entity has the name. */
+ * id, or null when the insert conflicted and no entity has the name.
+ * Ingest passes checkFame false: the Wikidata call would spend its run
+ * time, and the fame sweep rates the new entity later. */
 export async function decideCandidate(
-  sql: Sql, candidate: CandidateSnapshot, attention: Level | null, now: Date,
+  sql: Sql, candidate: CandidateSnapshot, attention: Level | null, now: Date, checkFame = true,
 ): Promise<number | null> {
   const inserted = await sql`
     INSERT INTO entities (canonical_name, type, first_seen_at, last_seen_at)
@@ -91,7 +93,7 @@ export async function decideCandidate(
   await setLevel(sql, id, attention, now);
   await copyCandidateLinks(sql, candidate.nameNorm, id);
   await deleteCandidate(sql, candidate.nameNorm);
-  if (isNew && attention !== "ignore") await inlineFameCheck(sql, id, candidate.displayName);
+  if (checkFame && isNew && attention !== "ignore") await inlineFameCheck(sql, id, candidate.displayName);
   return id;
 }
 

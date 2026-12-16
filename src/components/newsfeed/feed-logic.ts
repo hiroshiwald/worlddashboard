@@ -181,6 +181,7 @@ export function applyCandidateStatus(
       status,
       role: "satellite",
       firstSeenAt: candidate.firstSeenAt,
+      trackedVia: null,
     };
     return {
       ...article,
